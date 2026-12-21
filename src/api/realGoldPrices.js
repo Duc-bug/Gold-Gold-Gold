@@ -21,6 +21,19 @@ export const INSTRUMENT_MAP = Object.fromEntries(
 
 const VANG_TODAY_BASE = 'https://www.vang.today/api/prices'
 const GOLD_API_BASE = 'https://api.gold-api.com/price'
+const FX_API_URL = 'https://open.er-api.com/v6/latest/USD'
+export const DEFAULT_USD_VND = 25450
+
+export async function fetchUsdVndRate() {
+    try {
+        const data = await fetchJsonWithTimeout(FX_API_URL, 6000)
+        const rate = Number(data?.rates?.VND)
+        if (rate > 15000 && rate < 40000) return rate
+    } catch {
+        // Fallback rate
+    }
+    return DEFAULT_USD_VND
+}
 
 async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
     const controller = new AbortController()

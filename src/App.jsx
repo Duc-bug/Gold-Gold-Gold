@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { useGold } from './context/GoldContext'
 import GoldPriceChart from './components/GoldPriceChart'
 import GeminiAnalysis from './components/GeminiAnalysis'
+import ProfitCalculator from './components/ProfitCalculator'
 
 const formatMoney = (value, currency) => {
     const num = Number(value) || 0
@@ -25,6 +26,7 @@ function App() {
         historyData,
         historyLoading,
         lastUpdate,
+        usdVndRate,
         loading,
         error,
         handleManualUpdate
@@ -43,6 +45,20 @@ function App() {
 
     const xauLive = useMemo(() => livePrices.find((p) => p.code === 'XAUUSD'), [livePrices])
     const xagLive = useMemo(() => livePrices.find((p) => p.code === 'XAGUSD'), [livePrices])
+    const sjcLive = useMemo(() => livePrices.find((p) => p.code === 'SJL1L10'), [livePrices])
+
+    // Quy đổi Vàng Thế Giới sang VND/lượng (1 lượng = 37.5g = 1.20565 troy oz, chưa thuế/phí)
+    const worldConvertedVnd = useMemo(() => {
+        if (!xauLive || !usdVndRate) return 0
+        return Number(xauLive.sell_price) * 1.20565 * usdVndRate
+    }, [xauLive, usdVndRate])
+
+    const sjcWorldGap = useMemo(() => {
+        if (!sjcLive || !worldConvertedVnd) return { diff: 0, pct: 0 }
+        const diff = Number(sjcLive.sell_price) - worldConvertedVnd
+        const pct = (diff / worldConvertedVnd) * 100
+        return { diff, pct }
+    }, [sjcLive, worldConvertedVnd])
 
     const latest = useMemo(() => {
         if (selectedLivePrice) {
@@ -328,6 +344,53 @@ function App() {
                         selectedInstrument={selectedInstrument}
                         historyData={historyData}
                     />
+                </section>
+
+                {/* Quy đổi Vàng Thế Giới & Chênh lệch SJC */}
+                {worldConvertedVnd > 0 && sjcLive && (
+                    <section className="desk-panel grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#e5e7eb]">
+                        <div className="p-4">
+                            <div className="text-xs text-[#6b7280] mb-1">Vàng TG quy đổi (chưa thuế/phí)</div>
+                            <div className="text-base sm:text-lg font-bold num-tabular text-[#111827] whitespace-nowrap">
+                                {formatMoney(worldConvertedVnd, 'VND')}
+                            </div>
+                            <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
+                                {formatMoney(xauLive.sell_price, 'USD')}/oz × 1.20565
+                            </div>
+                        </div>
+                        <div className="p-4">
+                            <div className="text-xs text-[#6b7280] mb-1">SJC 9999 bán ra</div>
+                            <div className="text-base sm:text-lg font-bold num-tabular text-[#047857] whitespace-nowrap">
+                                {formatMoney(sjcLive.sell_price, 'VND')}
+                            </div>
+                            <div className="text-[11px] text-[#6b7280] mt-0.5">
+                                Giá niêm yết trong nước
+                            </div>
+                        </div>
+                        <div className="p-4">
+                            <div className="text-xs text-[#6b7280] mb-1">Chênh lệch SJC vs Thế giới</div>
+                            <div className={`text-base sm:text-lg font-bold num-tabular whitespace-nowrap ${sjcWorldGap.diff >= 0 ? 'text-[#b45309]' : 'text-[#047857]'}`}>
+                                {sjcWorldGap.diff >= 0 ? '+' : ''}{formatMoney(sjcWorldGap.diff, 'VND')}
+                            </div>
+                            <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
+                                {sjcWorldGap.diff >= 0 ? 'Cao hơn' : 'Thấp hơn'} {Math.abs(sjcWorldGap.pct).toFixed(2)}%
+                            </div>
+                        </div>
+                        <div className="p-4">
+                            <div className="text-xs text-[#6b7280] mb-1">Tỷ giá tham chiếu USD/VND</div>
+                            <div className="text-base sm:text-lg font-bold num-tabular text-[#111827] whitespace-nowrap">
+                                {Math.round(usdVndRate).toLocaleString('vi-VN')}₫
+                            </div>
+                            <div className="text-[11px] text-[#6b7280] mt-0.5">
+                                Cập nhật tự động
+                            </div>
+                        </div>
+                    </section>
+                )}
+
+                {/* Máy tính Lãi / Lỗ danh mục cá nhân */}
+                <section>
+                    <ProfitCalculator livePrices={livePrices} instruments={instruments} />
                 </section>
             </main>
         </div>

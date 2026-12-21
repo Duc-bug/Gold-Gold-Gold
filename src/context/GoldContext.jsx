@@ -4,6 +4,8 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import {
     fetchLiveMarketPrices,
     fetchInstrumentHistory,
+    fetchUsdVndRate,
+    DEFAULT_USD_VND,
     MARKET_INSTRUMENTS,
     INSTRUMENT_MAP
 } from '../api/realGoldPrices'
@@ -42,6 +44,7 @@ export const GoldProvider = ({ children }) => {
     const [error, setError] = useState(null)
     const [lastUpdate, setLastUpdate] = useState(null)
     const [dbConnected, setDbConnected] = useState(false)
+    const [usdVndRate, setUsdVndRate] = useState(DEFAULT_USD_VND)
 
     // Load lịch sử bạc từ Supabase nếu có kết nối
     const fetchSilverFromDb = useCallback(async () => {
@@ -160,6 +163,7 @@ export const GoldProvider = ({ children }) => {
     // Fetch lần đầu & auto refresh mỗi 60 giây
     useEffect(() => {
         handleManualUpdate(true)
+        fetchUsdVndRate().then(setUsdVndRate)
         const interval = setInterval(() => {
             handleManualUpdate(true)
         }, 60000)
@@ -190,6 +194,7 @@ export const GoldProvider = ({ children }) => {
         historyLoading,
         lastUpdate,
         dbConnected,
+        usdVndRate,
         // Tương thích ngược với các component cũ (PortfolioTracker, v.v.)
         data: livePrices,
         loading,
