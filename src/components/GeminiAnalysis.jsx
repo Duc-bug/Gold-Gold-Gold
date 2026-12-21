@@ -1,157 +1,156 @@
-import React, { useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
-import { GoogleGenAI } from '@google/genai'
-import toast from 'react-hot-toast'
+import { runLocalTechnicalAnalysis } from '../utils/technicalAnalysis'
+import { runAutoForecast } from '../services/aiForecastService'
 
-const STORAGE_KEY = 'goldsa_gemini_api_key'
-const DEFAULT_MODEL = 'gemini-4-hydrogen'
+const formatVal = (value, currency) => {
+    if (value == null || Number.isNaN(Number(value)) || Number(value) === 0) return '—'
+    const num = Number(value)
+    if (currency === 'VND') return `${Math.round(num).toLocaleString('vi-VN')} ₫`
+    return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
+}
 
 const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [] }) => {
-    const envKey = import.meta.env.VITE_GEMINI_API_KEY || ''
-    const [apiKey, setApiKey] = useState(() => localStorage.getItem(STORAGE_KEY) || envKey)
-    const [showKeyInput, setShowKeyInput] = useState(false)
-    const [analysis, setAnalysis] = useState('')
+    const [forecastText, setForecastText] = useState('')
+    const [activeProvider, setActiveProvider] = useState('')
     const [loading, setLoading] = useState(false)
-    const [error, setError] = useState('')
 
-    const handleSaveKey = () => {
-        const trimmed = apiKey.trim()
-        if (!trimmed) {
-            localStorage.removeItem(STORAGE_KEY)
-            toast.success('Đã xóa Gemini API Key khỏi trình duyệt')
-        } else {
-            localStorage.setItem(STORAGE_KEY, trimmed)
-            toast.success('Đã lưu Gemini API Key')
-        }
-        setShowKeyInput(false)
-    }
+    const cacheRef = useRef({})
+    const currency = selectedInstrument?.currency || 'VND'
 
-    const handleAnalyze = async () => {
-        const keyToUse = (apiKey || envKey).trim()
-        if (!keyToUse) {
-            setShowKeyInput(true)
-            setError('Vui lòng nhập Gemini API Key (lấy miễn phí tại Google AI Studio).')
+    const tech = useMemo(
+        () => runLocalTechnicalAnalysis({ livePrices, selectedInstrument, historyData }),
+        [livePrices, selectedInstrument, historyData]
+    )
+
+    const executeAutoForecast = async (forceRefresh = false) => {
+        if (!selectedInstrument || livePrices.length === 0) return
+
+        const cacheKey = `${selectedInstrument.code}_${historyData.length}`
+        if (!forceRefresh && cacheRef.current[cacheKey]) {
+            const cached = cacheRef.current[cacheKey]
+            setForecastText(cached.text)
+            setActiveProvider(cached.provider)
             return
         }
 
         setLoading(true)
-        setError('')
-
         try {
-            const client = new GoogleGenAI({ apiKey: keyToUse })
-
-            const marketSummary = livePrices
-                .map((p) => `- ${p.brand} (${p.metal_type}/${p.region}): Mua ${p.buy_price} / Bán ${p.sell_price} ${p.currency}`)
-                .join('\n')
-
-            const recentHistory = historyData
-                .slice(-10)
-                .map((h) => `${h.dateLabel || h.updated_at}: Mua ${h.buy_price}, Bán ${h.sell_price} ${h.currency}`)
-                .join('\n')
-
-            const prompt = `Phân tích nhanh thị trường vàng & bạc hiện tại dựa trên dữ liệu thực tế sau:
-
-### Bảng giá mới nhất:
-${marketSummary || 'Chưa có dữ liệu'}
-
-### Lịch sử gần đây của ${selectedInstrument?.brand || 'SJC 9999'} (${selectedInstrument?.currency || 'VND'}):
-${recentHistory || 'Chưa có dữ liệu lịch sử'}
-
-Hãy trả lời bằng tiếng Việt ngắn gọn, rõ ràng theo 4 mục:
-1. **Xu hướng hiện tại** của ${selectedInstrument?.brand || 'SJC 9999'} và tương quan Vàng (XAU) / Bạc (XAG).
-2. **Chênh lệch mua - bán (Spread)** & mức độ rủi ro ngắn hạn.
-3. **Kịch bản ngắn hạn (3-7 ngày)** (tăng / đi ngang / điều chỉnh).
-4. **Lưu ý tham khảo** (nhấn mạnh đây không phải lời khuyên tài chính).`
-
-            const interaction = await client.interactions.create({
-                model: DEFAULT_MODEL,
-                input: prompt,
-                system_instruction: 'Bạn là chuyên gia phân tích thị trường kim loại quý (vàng, bạc) tại Việt Nam và quốc tế. Trả lời súc tích, khách quan, dùng số liệu thực tế được cung cấp, không bịa số.',
-                store: false
+            const result = await runAutoForecast({
+                livePrices,
+                selectedInstrument,
+                historyData,
+                tech
             })
-
-            const text = interaction?.output_text
-            if (!text) {
-                throw new Error('Gemini không trả về nội dung phân tích.')
-            }
-            setAnalysis(text)
-        } catch (err) {
-            console.error('Gemini analysis error:', err)
-            setError(err?.message || 'Không thể kết nối Gemini API. Kiểm tra lại API key.')
+            cacheRef.current[cacheKey] = result
+            setForecastText(result.text)
+            setActiveProvider(result.provider)
         } finally {
             setLoading(false)
         }
     }
 
+    useEffect(() => {
+        if (livePrices.length > 0 && selectedInstrument) {
+            executeAutoForecast(false)
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedInstrument?.code, historyData.length, livePrices.length])
+
+    const signalColor =
+        tech.signalTone === 'up'
+            ? 'text-[#0f766e] bg-[#ecfdf5] border-[#99f6e4]'
+            : tech.signalTone === 'down'
+                ? 'text-[#b91c1c] bg-[#fef2f2] border-[#fecaca]'
+                : 'text-[#92400e] bg-[#fef9e7] border-[#fde68a]'
+
     return (
-        <div className="glass-card p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                <div>
-                    <h3
-                        className="text-xl font-bold flex items-center gap-2"
-                        style={{ color: 'var(--text-primary)', fontFamily: 'Poppins, Inter, sans-serif' }}
-                    >
-                        <span>✨</span>
-                        <span>Phân Tích AI (Gemini)</span>
-                    </h3>
-                    <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                        Sử dụng SDK <code>@google/genai</code> ({DEFAULT_MODEL}) phân tích dữ liệu vàng & bạc trực tiếp
-                    </p>
+        <div className="desk-panel">
+            {/* Header */}
+            <div className="px-4 py-3 border-b border-[#e2e2dc] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="text-sm font-semibold text-[#121417]">
+                        Dự đoán AI tự động — {selectedInstrument?.brand || 'SJC 9999'}
+                    </h2>
+                    <span className={`text-xs font-semibold px-2 py-0.5 border rounded-[2px] ${signalColor}`}>
+                        {tech.signal}
+                    </span>
+                    {activeProvider && (
+                        <span className="text-[11px] text-[#7c8391] num-mono">
+                            Nguồn: {activeProvider}
+                        </span>
+                    )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => setShowKeyInput((v) => !v)}
-                        className="px-3 py-2 rounded-lg text-xs font-medium border border-slate-300/40 hover:bg-slate-500/10 transition-colors"
-                        style={{ color: 'var(--text-secondary)' }}
-                    >
-                        🔑 {apiKey ? 'Đổi API Key' : 'Nhập API Key'}
-                    </button>
-                    <button
-                        onClick={handleAnalyze}
-                        disabled={loading || livePrices.length === 0}
-                        className="btn-primary text-xs sm:text-sm disabled:opacity-50"
-                    >
-                        {loading ? '⏳ Đang phân tích...' : '🤖 Phân Tích Ngay'}
-                    </button>
-                </div>
+                <button
+                    onClick={() => executeAutoForecast(true)}
+                    disabled={loading || livePrices.length === 0}
+                    className="desk-btn-primary text-xs"
+                >
+                    {loading ? 'Đang dự đoán...' : 'Dự đoán lại'}
+                </button>
             </div>
 
-            {showKeyInput && (
-                <div className="mb-4 p-4 rounded-lg bg-slate-900/5 border border-slate-300/40 flex flex-col sm:flex-row gap-2">
-                    <input
-                        type="password"
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        placeholder="Dán Gemini API Key (AIza...) — chỉ lưu trên trình duyệt của bạn"
-                        className="input-field flex-1 text-sm"
-                    />
-                    <button onClick={handleSaveKey} className="btn-primary text-sm">
-                        Lưu Key
-                    </button>
+            <div className="p-4 space-y-4">
+                {/* Dải 6 chỉ số kỹ thuật */}
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-[#e2e2dc] divide-y md:divide-y-0 md:divide-x divide-[#e2e2dc]">
+                    <div className="p-3">
+                        <div className="text-[11px] text-[#7c8391] mb-1">RSI (14)</div>
+                        <div className="text-base font-semibold num-mono text-[#121417]">
+                            {tech.rsi !== null ? tech.rsi.toFixed(1) : '—'}
+                        </div>
+                    </div>
+                    <div className="p-3">
+                        <div className="text-[11px] text-[#7c8391] mb-1">SMA 5 phiên</div>
+                        <div className="text-sm font-semibold num-mono text-[#121417]">
+                            {formatVal(tech.sma5, currency)}
+                        </div>
+                    </div>
+                    <div className="p-3">
+                        <div className="text-[11px] text-[#7c8391] mb-1">SMA 10 phiên</div>
+                        <div className="text-sm font-semibold num-mono text-[#121417]">
+                            {formatVal(tech.sma10, currency)}
+                        </div>
+                    </div>
+                    <div className="p-3">
+                        <div className="text-[11px] text-[#7c8391] mb-1">Hỗ trợ / Kháng cự</div>
+                        <div className="text-xs font-semibold num-mono text-[#121417]">
+                            {formatVal(tech.support, currency)}
+                            <span className="text-[#7c8391]"> / </span>
+                            {formatVal(tech.resistance, currency)}
+                        </div>
+                    </div>
+                    <div className="p-3">
+                        <div className="text-[11px] text-[#7c8391] mb-1">Mục tiêu 3 phiên</div>
+                        <div className="text-sm font-semibold num-mono text-[#a16207]">
+                            {formatVal(tech.forecastTarget, currency)}
+                        </div>
+                    </div>
+                    <div className="p-3">
+                        <div className="text-[11px] text-[#7c8391] mb-1">Tỷ lệ XAU / XAG</div>
+                        <div className="text-base font-semibold num-mono text-[#121417]">
+                            {tech.goldSilverRatio ? `${tech.goldSilverRatio.toFixed(1)}x` : '—'}
+                        </div>
+                    </div>
                 </div>
-            )}
 
-            {error && (
-                <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-sm text-red-500">
-                    ❌ {error}
+                {/* Nội dung dự đoán tự động */}
+                <div className="p-4 bg-[#f9f9f7] border border-[#e2e2dc] rounded-[3px]">
+                    {loading && !forecastText ? (
+                        <p className="text-xs text-[#7c8391] num-mono">
+                            Đang tự động phân tích và dự đoán xu hướng...
+                        </p>
+                    ) : forecastText ? (
+                        <div className="prose prose-sm max-w-none text-[#121417] leading-relaxed">
+                            <ReactMarkdown>{forecastText}</ReactMarkdown>
+                        </div>
+                    ) : (
+                        <p className="text-xs text-[#7c8391]">
+                            Đang chờ dữ liệu giá để tự động dự đoán...
+                        </p>
+                    )}
                 </div>
-            )}
-
-            {analysis ? (
-                <div
-                    className="prose prose-sm max-w-none p-4 rounded-xl bg-white/50 border border-slate-200/60"
-                    style={{ color: 'var(--text-primary)' }}
-                >
-                    <ReactMarkdown>{analysis}</ReactMarkdown>
-                </div>
-            ) : (
-                <div className="p-5 rounded-xl bg-slate-500/5 border border-dashed border-slate-300/50 text-center">
-                    <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                        Bấm <strong>"Phân Tích Ngay"</strong> để AI đánh giá xu hướng <strong>{selectedInstrument?.brand}</strong>, spread mua-bán và tương quan Vàng/Bạc thế giới.
-                    </p>
-                </div>
-            )}
+            </div>
         </div>
     )
 }

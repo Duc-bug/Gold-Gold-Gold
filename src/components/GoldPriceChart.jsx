@@ -4,7 +4,6 @@ import {
     YAxis,
     CartesianGrid,
     Tooltip,
-    Legend,
     ResponsiveContainer,
     Area,
     Line,
@@ -16,7 +15,7 @@ const formatMoney = (value, currency) => {
     if (value == null || Number.isNaN(Number(value))) return '—'
     const num = Number(value)
     if (currency === 'VND') {
-        return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Math.round(num))
+        return `${Math.round(num).toLocaleString('vi-VN')} ₫`
     }
     return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
 }
@@ -49,7 +48,7 @@ const GoldPriceChart = ({
         const basePoints = data.map((item) => {
             const d = new Date(item.updated_at)
             const timeLabel = item.dateLabel
-                ? item.dateLabel.slice(5) // MM-DD
+                ? item.dateLabel.slice(5)
                 : d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
             return {
                 time: timeLabel,
@@ -68,7 +67,6 @@ const GoldPriceChart = ({
         const predictions = calculateTrend(data, 'sell_price')
         if (predictions.length === 0) return basePoints
 
-        // Nối điểm cuối thực tế với đường dự báo để đường liền mạch
         const lastReal = basePoints[basePoints.length - 1]
         const connectedBase = basePoints.map((pt, idx) =>
             idx === basePoints.length - 1 ? { ...pt, forecastSell: lastReal.sellPrice } : pt
@@ -81,7 +79,7 @@ const GoldPriceChart = ({
                 : `+${idx + 1}*`
             return {
                 time: timeLabel,
-                fullTime: `Dự báo #${idx + 1} (độ tin cậy ~${pred.confidence}%)`,
+                fullTime: `Dự báo phiên +${idx + 1} (tin cậy ~${pred.confidence}%)`,
                 buyPrice: null,
                 sellPrice: null,
                 forecastSell: Number(pred.sell_price),
@@ -96,80 +94,89 @@ const GoldPriceChart = ({
         if (!active || !payload || !payload.length) return null
         const row = payload[0].payload
         return (
-            <div className="glass-card p-4 border border-gold-500/40 shadow-xl">
-                <p className="text-xs mb-2 font-medium" style={{ color: 'var(--text-tertiary)' }}>
-                    {row.fullTime}
-                </p>
+            <div className="bg-white border border-neutral-300 px-3 py-2.5 text-xs">
+                <p className="text-neutral-500 font-medium mb-1.5 num-mono">{row.fullTime}</p>
                 {row.buyPrice != null && (
-                    <div className="mb-1.5">
-                        <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                            Giá Mua vào
-                        </p>
-                        <p className="text-base font-bold text-red-500">
+                    <div className="flex items-center justify-between gap-4 py-0.5">
+                        <span className="text-neutral-600 flex items-center gap-1.5">
+                            <span className="w-2 h-2 bg-red-700 inline-block"></span>
+                            Mua vào
+                        </span>
+                        <span className="font-semibold text-red-700 num-mono">
                             {formatMoney(row.buyPrice, currency)}
-                        </p>
+                        </span>
                     </div>
                 )}
                 {row.sellPrice != null && (
-                    <div className="mb-1.5">
-                        <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                            Giá Bán ra
-                        </p>
-                        <p className="text-base font-bold text-emerald-500">
+                    <div className="flex items-center justify-between gap-4 py-0.5">
+                        <span className="text-neutral-600 flex items-center gap-1.5">
+                            <span className={`w-2 h-2 inline-block ${isSilver ? 'bg-sky-700' : 'bg-teal-700'}`}></span>
+                            Bán ra
+                        </span>
+                        <span className={`font-semibold num-mono ${isSilver ? 'text-sky-700' : 'text-teal-700'}`}>
                             {formatMoney(row.sellPrice, currency)}
-                        </p>
+                        </span>
                     </div>
                 )}
                 {row.forecastSell != null && row.isPrediction && (
-                    <div>
-                        <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-                            Dự báo xu hướng (Bán ra)
-                        </p>
-                        <p className="text-base font-bold text-amber-400">
+                    <div className="flex items-center justify-between gap-4 py-0.5">
+                        <span className="text-neutral-600 flex items-center gap-1.5">
+                            <span className="w-2 h-2 bg-amber-600 inline-block"></span>
+                            Dự báo
+                        </span>
+                        <span className="font-semibold text-amber-700 num-mono">
                             {formatMoney(row.forecastSell, currency)}
-                        </p>
+                        </span>
                     </div>
                 )}
             </div>
         )
     }
 
+    const sellStroke = isSilver ? '#0369a1' : '#0f766e'
+
     return (
-        <div className="glass-card p-6">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h2
-                        className="text-xl md:text-2xl font-bold mb-1 flex items-center gap-2"
-                        style={{ color: 'var(--text-primary)', fontFamily: 'Poppins, Inter, sans-serif' }}
-                    >
-                        <span>{isSilver ? '🥈' : '📊'}</span>
-                        <span>Biểu đồ {instrument?.brand || 'Giá Vàng'}</span>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500">
-                            {currency}
-                        </span>
+        <div className="desk-panel">
+            {/* Toolbar */}
+            <div className="px-4 py-3 border-b border-[#e2e2dc] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-sm font-semibold text-[#121417]">
+                        {instrument?.brand || 'SJC 9999'}
                     </h2>
-                    <p className="text-xs md:text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                        {hasHistoryApi
-                            ? `Lịch sử ${selectedDays} ngày gần nhất — tách riêng từng thương hiệu`
-                            : 'Theo dõi trực tiếp theo từng phút (lịch sử dài ngày sẽ tự lưu khi bật Cron Supabase)'}
-                    </p>
+                    <span className="text-xs text-[#7c8391] num-mono">
+                        {instrument?.code} · {currency}
+                    </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2">
+                    {/* Legend inline */}
+                    <div className="hidden sm:flex items-center gap-3 mr-2 text-xs text-[#525866]">
+                        <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-0.5 bg-[#b91c1c] inline-block"></span>
+                            Mua vào
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: sellStroke }}></span>
+                            Bán ra
+                        </span>
+                        {showForecast && (
+                            <span className="flex items-center gap-1.5">
+                                <span className="w-2.5 h-0.5 bg-[#b45309] inline-block"></span>
+                                Dự báo
+                            </span>
+                        )}
+                    </div>
+
                     {hasHistoryApi && onDaysChange && (
-                        <div className="inline-flex rounded-lg bg-slate-800/10 p-1 border border-slate-300/30">
+                        <div className="inline-flex border border-[#c8c8c0] rounded-[3px] overflow-hidden">
                             {[7, 14, 30].map((d) => (
                                 <button
                                     key={d}
                                     onClick={() => onDaysChange(d)}
-                                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                    className={`px-2.5 py-1 text-xs font-medium num-mono transition-colors ${
                                         selectedDays === d
-                                            ? 'bg-amber-500 text-slate-900 shadow'
-                                            : 'text-slate-500 hover:text-slate-800'
+                                            ? 'bg-[#121417] text-white'
+                                            : 'bg-white text-[#4b5260] hover:bg-[#f1f1ed]'
                                     }`}
                                 >
                                     {d}N
@@ -180,96 +187,102 @@ const GoldPriceChart = ({
 
                     <button
                         onClick={() => setShowForecast((v) => !v)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                        className={`px-2.5 py-1 text-xs font-medium border rounded-[3px] transition-colors ${
                             showForecast
-                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-600'
-                                : 'bg-transparent border-slate-300/40 text-slate-500'
+                                ? 'border-[#b45309] bg-[#fef9e7] text-[#92400e]'
+                                : 'border-[#c8c8c0] bg-white text-[#4b5260] hover:bg-[#f1f1ed]'
                         }`}
                     >
-                        {showForecast ? '📈 Đang bật dự báo' : '📈 Bật dự báo'}
+                        Dự báo: {showForecast ? 'Bật' : 'Tắt'}
                     </button>
                 </div>
             </div>
 
-            {loading ? (
-                <div className="flex items-center justify-center min-h-[360px]">
-                    <div className="text-center">
-                        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-                        <p className="text-sm text-gray-400">Đang tải dữ liệu biểu đồ...</p>
+            {/* Chart Area */}
+            <div className="p-4">
+                {loading ? (
+                    <div className="flex items-center justify-center h-[360px]">
+                        <p className="text-xs text-[#7c8391] num-mono">Đang tải dữ liệu lịch sử...</p>
                     </div>
-                </div>
-            ) : chartData.length === 0 ? (
-                <div className="flex items-center justify-center min-h-[360px]">
-                    <p className="text-gray-400 text-sm">Chưa có dữ liệu cho mã này. Bấm "Cập Nhật Ngay" để lấy giá mới nhất.</p>
-                </div>
-            ) : (
-                <ResponsiveContainer width="100%" height={380}>
-                    <ComposedChart data={chartData} margin={{ top: 10, right: 24, left: 10, bottom: 10 }}>
-                        <defs>
-                            <linearGradient id="colorBuy" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#ef4444" stopOpacity={0.25} />
-                                <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                            </linearGradient>
-                            <linearGradient id="colorSell" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor={isSilver ? '#38bdf8' : '#10b981'} stopOpacity={0.28} />
-                                <stop offset="95%" stopColor={isSilver ? '#38bdf8' : '#10b981'} stopOpacity={0} />
-                            </linearGradient>
-                        </defs>
+                ) : chartData.length === 0 ? (
+                    <div className="flex items-center justify-center h-[360px]">
+                        <p className="text-xs text-[#7c8391]">
+                            Chưa có dữ liệu lịch sử cho mã này. Bấm "Cập nhật" để ghi nhận điểm giá mới.
+                        </p>
+                    </div>
+                ) : (
+                    <ResponsiveContainer width="100%" height={360}>
+                        <ComposedChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
+                            <defs>
+                                <linearGradient id="fillSellFlat" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stopColor={sellStroke} stopOpacity={0.12} />
+                                    <stop offset="100%" stopColor={sellStroke} stopOpacity={0} />
+                                </linearGradient>
+                            </defs>
 
-                        <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
-                        <XAxis
-                            dataKey="time"
-                            stroke="#64748b"
-                            style={{ fontSize: '12px' }}
-                            tickMargin={8}
-                        />
-                        <YAxis
-                            stroke="#64748b"
-                            style={{ fontSize: '12px' }}
-                            domain={['auto', 'auto']}
-                            width={72}
-                            tickFormatter={(v) => formatAxisTick(v, currency)}
-                        />
-                        <Tooltip content={<CustomTooltip />} />
-                        <Legend />
+                            <CartesianGrid stroke="#e5e5df" strokeDasharray="2 2" vertical={false} />
+                            <XAxis
+                                dataKey="time"
+                                stroke="#8a909e"
+                                tick={{ fontSize: 11, fontFamily: 'IBM Plex Mono, monospace' }}
+                                tickLine={false}
+                                axisLine={{ stroke: '#e2e2dc' }}
+                                tickMargin={8}
+                            />
+                            <YAxis
+                                stroke="#8a909e"
+                                tick={{ fontSize: 11, fontFamily: 'IBM Plex Mono, monospace' }}
+                                tickLine={false}
+                                axisLine={false}
+                                domain={['auto', 'auto']}
+                                width={66}
+                                tickFormatter={(v) => formatAxisTick(v, currency)}
+                            />
+                            <Tooltip content={<CustomTooltip />} />
 
-                        <Area
-                            name="Giá Mua vào"
-                            type="monotone"
-                            dataKey="buyPrice"
-                            stroke="#ef4444"
-                            strokeWidth={2.5}
-                            fill="url(#colorBuy)"
-                            dot={{ r: 3 }}
-                            activeDot={{ r: 5 }}
-                            connectNulls
-                        />
-                        <Area
-                            name="Giá Bán ra"
-                            type="monotone"
-                            dataKey="sellPrice"
-                            stroke={isSilver ? '#0284c7' : '#10b981'}
-                            strokeWidth={2.5}
-                            fill="url(#colorSell)"
-                            dot={{ r: 3 }}
-                            activeDot={{ r: 5 }}
-                            connectNulls
-                        />
-                        {showForecast && (
-                            <Line
-                                name="Dự báo xu hướng"
+                            <Area
+                                name="Giá Bán ra"
                                 type="monotone"
-                                dataKey="forecastSell"
-                                stroke="#f59e0b"
-                                strokeWidth={2.5}
-                                strokeDasharray="6 4"
-                                dot={{ r: 4, fill: '#f59e0b' }}
+                                dataKey="sellPrice"
+                                stroke={sellStroke}
+                                strokeWidth={2}
+                                fill="url(#fillSellFlat)"
+                                dot={{ r: 2.5, strokeWidth: 0, fill: sellStroke }}
+                                activeDot={{ r: 4 }}
                                 connectNulls
                             />
-                        )}
-                    </ComposedChart>
-                </ResponsiveContainer>
-            )}
+                            <Line
+                                name="Giá Mua vào"
+                                type="monotone"
+                                dataKey="buyPrice"
+                                stroke="#b91c1c"
+                                strokeWidth={1.75}
+                                dot={{ r: 2, strokeWidth: 0, fill: '#b91c1c' }}
+                                activeDot={{ r: 4 }}
+                                connectNulls
+                            />
+                            {showForecast && (
+                                <Line
+                                    name="Dự báo"
+                                    type="monotone"
+                                    dataKey="forecastSell"
+                                    stroke="#b45309"
+                                    strokeWidth={2}
+                                    strokeDasharray="5 4"
+                                    dot={{ r: 3, fill: '#b45309', strokeWidth: 0 }}
+                                    connectNulls
+                                />
+                            )}
+                        </ComposedChart>
+                    </ResponsiveContainer>
+                )}
+
+                {!hasHistoryApi && (
+                    <p className="mt-2 text-[11px] text-[#7c8391]">
+                        Giá bạc thế giới (XAG/USD) cập nhật trực tiếp mỗi phút; lịch sử dài ngày được lưu dần qua cron Supabase.
+                    </p>
+                )}
+            </div>
         </div>
     )
 }
