@@ -1,0 +1,28 @@
+name: Sync Gold & Silver Prices (Keep Supabase Active)
+
+on:
+  schedule:
+    # Chạy mỗi 6 tiếng: tự lưu lịch sử vàng/bạc + giữ Supabase Free không bị auto-pause
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Supabase client
+        run: npm install --no-save @supabase/supabase-js
+
+      - name: Fetch & save prices to Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/sync-prices.mjs

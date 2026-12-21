@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../lib/supabase'
-import { useRealtimeGold } from '../../hooks/useRealtimeGold'
+import { useGold } from '../../context/GoldContext'
 
 const PortfolioTracker = () => {
     const { user, profile } = useAuth()
-    const { data: priceData } = useRealtimeGold()
+    const { livePrices: priceData } = useGold()
     const [portfolio, setPortfolio] = useState([])
     const [loading, setLoading] = useState(true)
     const [adding, setAdding] = useState(false)
@@ -41,10 +41,13 @@ const PortfolioTracker = () => {
     }
 
     const getCurrentPrice = (brand) => {
-        if (!priceData || priceData.length === 0) return 0
-
+        if (!priceData || priceData.length === 0 || !brand) return 0
+        const target = brand.toUpperCase()
         const latestForBrand = priceData
-            .filter(d => d.brand === brand)
+            .filter(d => {
+                const b = (d.brand || '').toUpperCase()
+                return b === target || b.startsWith(target)
+            })
             .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))[0]
 
         return latestForBrand ? parseFloat(latestForBrand.buy_price) : 0
@@ -203,7 +206,6 @@ const PortfolioTracker = () => {
                                 <option value="PNJ">PNJ</option>
                                 <option value="DOJI">DOJI</option>
                                 <option value="BERJAYA">BERJAYA</option>
-                                <option value="SILVER (W)">SILVER (W)</option>
                             </select>
                         </div>
                         <div>

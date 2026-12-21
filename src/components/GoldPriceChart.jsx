@@ -1,7 +1,5 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 import {
-    LineChart,
-    Line,
     XAxis,
     YAxis,
     CartesianGrid,
@@ -9,172 +7,269 @@ import {
     Legend,
     ResponsiveContainer,
     Area,
+    Line,
     ComposedChart
 } from 'recharts'
+import { calculateTrend } from '../utils/forecast'
 
+const formatMoney = (value, currency) => {
+    if (value == null || Number.isNaN(Number(value))) return '—'
+    const num = Number(value)
+    if (currency === 'VND') {
+        return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Math.round(num))
+    }
+    return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
+}
 
-const GoldPriceChart = ({ data, metalType = 'gold', currency = 'USD' }) => {
-    if (!data || data.length === 0) {
+const formatAxisTick = (value, currency) => {
+    const num = Number(value)
+    if (currency === 'VND') {
+        if (num >= 1000000) return `${(num / 1000000).toFixed(1)}Tr`
+        return num.toLocaleString('vi-VN')
+    }
+    if (num >= 1000) return `$${num.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+    return `$${num.toFixed(2)}`
+}
+
+const GoldPriceChart = ({
+    data = [],
+    instrument,
+    selectedDays = 14,
+    onDaysChange,
+    loading = false
+}) => {
+    const [showForecast, setShowForecast] = useState(true)
+    const currency = instrument?.currency || 'VND'
+    const isSilver = instrument?.metal_type === 'silver'
+    const hasHistoryApi = Boolean(instrument?.hasVangTodayHistory)
+
+    const chartData = useMemo(() => {
+        if (!data || data.length === 0) return []
+
+        const basePoints = data.map((item) => {
+            const d = new Date(item.updated_at)
+            const timeLabel = item.dateLabel
+                ? item.dateLabel.slice(5) // MM-DD
+                : d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+            return {
+                time: timeLabel,
+                fullTime: item.dateLabel || d.toLocaleString('vi-VN'),
+                buyPrice: Number(item.buy_price) || null,
+                sellPrice: Number(item.sell_price) || null,
+                forecastSell: null,
+                isPrediction: false
+            }
+        })
+
+        if (!showForecast || data.length < 3) {
+            return basePoints
+        }
+
+        const predictions = calculateTrend(data, 'sell_price')
+        if (predictions.length === 0) return basePoints
+
+        // Nối điểm cuối thực tế với đường dự báo để đường liền mạch
+        const lastReal = basePoints[basePoints.length - 1]
+        const connectedBase = basePoints.map((pt, idx) =>
+            idx === basePoints.length - 1 ? { ...pt, forecastSell: lastReal.sellPrice } : pt
+        )
+
+        const forecastPoints = predictions.map((pred, idx) => {
+            const d = new Date(pred.updated_at)
+            const timeLabel = hasHistoryApi
+                ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}*`
+                : `+${idx + 1}*`
+            return {
+                time: timeLabel,
+                fullTime: `Dự báo #${idx + 1} (độ tin cậy ~${pred.confidence}%)`,
+                buyPrice: null,
+                sellPrice: null,
+                forecastSell: Number(pred.sell_price),
+                isPrediction: true
+            }
+        })
+
+        return [...connectedBase, ...forecastPoints]
+    }, [data, showForecast, hasHistoryApi])
+
+    const CustomTooltip = ({ active, payload }) => {
+        if (!active || !payload || !payload.length) return null
+        const row = payload[0].payload
         return (
-            <div className="glass-card p-8 flex items-center justify-center min-h-[400px]">
-                <div className="text-center">
-                    <div className="shimmer-bg w-16 h-16 rounded-full mx-auto mb-4"></div>
-                    <p className="text-gray-400">Waiting for gold price data...</p>
-                </div>
+            <div className="glass-card p-4 border border-gold-500/40 shadow-xl">
+                <p className="text-xs mb-2 font-medium" style={{ color: 'var(--text-tertiary)' }}>
+                    {row.fullTime}
+                </p>
+                {row.buyPrice != null && (
+                    <div className="mb-1.5">
+                        <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                            <span className="w-2 h-2 rounded-full bg-red-500"></span>
+                            Giá Mua vào
+                        </p>
+                        <p className="text-base font-bold text-red-500">
+                            {formatMoney(row.buyPrice, currency)}
+                        </p>
+                    </div>
+                )}
+                {row.sellPrice != null && (
+                    <div className="mb-1.5">
+                        <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            Giá Bán ra
+                        </p>
+                        <p className="text-base font-bold text-emerald-500">
+                            {formatMoney(row.sellPrice, currency)}
+                        </p>
+                    </div>
+                )}
+                {row.forecastSell != null && row.isPrediction && (
+                    <div>
+                        <p className="text-xs flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                            <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                            Dự báo xu hướng (Bán ra)
+                        </p>
+                        <p className="text-base font-bold text-amber-400">
+                            {formatMoney(row.forecastSell, currency)}
+                        </p>
+                    </div>
+                )}
             </div>
         )
     }
 
-    // Filter data based on metal type
-    let filteredData = []
-    if (metalType === 'silver') {
-        filteredData = data.filter(d => d.brand === 'SILVER' || d.brand === 'SILVER (W)')
-    } else {
-        // Gold (default)
-        filteredData = data.filter(d => d.brand !== 'SILVER' && d.brand !== 'SILVER (W)')
-    }
-
-    // Prepare chart data - ONLY REAL PRICES
-    const chartData = filteredData.map(item => ({
-        time: new Date(item.updated_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-        updated_at: item.updated_at,
-        buyPrice: parseFloat(item.buy_price),
-        sellPrice: parseFloat(item.sell_price),
-        brand: item.brand
-    }))
-
-    // Custom tooltip - ONLY REAL PRICES
-    const CustomTooltip = ({ active, payload, label }) => {
-        if (active && payload && payload.length) {
-            const data = payload[0].payload
-
-            return (
-                <div className="glass-card p-4 border-gold-500">
-                    <p className="text-xs mb-2" style={{ color: 'var(--text-tertiary)' }}>{label}</p>
-
-                    {/* Buy Price */}
-                    {data.buyPrice && (
-                        <div className="mb-2">
-                            <p className="text-sm flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                                <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                                💰 Buy Price
-                            </p>
-                            <p className="text-lg font-bold" style={{ color: 'var(--accent-red)' }}>
-                                {currency === 'VND'
-                                    ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(data.buyPrice)
-                                    : `$${data.buyPrice}`}
-                            </p>
-                        </div>
-                    )}
-
-                    {/* Sell Price */}
-                    {data.sellPrice && (
-                        <div>
-                            <p className="text-sm flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                                <span className={`w-2 h-2 rounded-full ${metalType === 'silver' ? 'bg-slate-400' : 'bg-green-500'}`}></span>
-                                🏷️ Sell Price
-                            </p>
-                            <p className={`text-lg font-bold`} style={{ color: metalType === 'silver' ? '#94a3b8' : 'var(--accent-green)' }}>
-                                {currency === 'VND'
-                                    ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(data.sellPrice)
-                                    : `$${data.sellPrice}`}
-                            </p>
-                        </div>
-                    )}
-                </div>
-            )
-        }
-        return null
-    }
-
-
     return (
         <div className="glass-card p-6">
-            {/* Header - SIMPLIFIED */}
-            <div className="flex justify-between items-center mb-6">
+            {/* Header */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
                 <div>
-                    <h2 className="text-2xl font-bold mb-1" style={{ color: 'var(--text-primary)', fontFamily: 'Poppins, Inter, sans-serif' }}>
-                        {metalType === 'silver' ? '📊 Silver Price History' : '📊 Gold Price History'}
+                    <h2
+                        className="text-xl md:text-2xl font-bold mb-1 flex items-center gap-2"
+                        style={{ color: 'var(--text-primary)', fontFamily: 'Poppins, Inter, sans-serif' }}
+                    >
+                        <span>{isSilver ? '🥈' : '📊'}</span>
+                        <span>Biểu đồ {instrument?.brand || 'Giá Vàng'}</span>
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500">
+                            {currency}
+                        </span>
                     </h2>
-                    <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                        Real-time price tracking
+                    <p className="text-xs md:text-sm" style={{ color: 'var(--text-tertiary)' }}>
+                        {hasHistoryApi
+                            ? `Lịch sử ${selectedDays} ngày gần nhất — tách riêng từng thương hiệu`
+                            : 'Theo dõi trực tiếp theo từng phút (lịch sử dài ngày sẽ tự lưu khi bật Cron Supabase)'}
                     </p>
                 </div>
 
-                <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full bg-red-500"></div>
-                        <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Buy Price</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <div className={`w-3 h-3 rounded-full ${metalType === 'silver' ? 'bg-slate-400' : 'bg-green-500'}`}></div>
-                        <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Sell Price</span>
-                    </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    {hasHistoryApi && onDaysChange && (
+                        <div className="inline-flex rounded-lg bg-slate-800/10 p-1 border border-slate-300/30">
+                            {[7, 14, 30].map((d) => (
+                                <button
+                                    key={d}
+                                    onClick={() => onDaysChange(d)}
+                                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                        selectedDays === d
+                                            ? 'bg-amber-500 text-slate-900 shadow'
+                                            : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    {d}N
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    <button
+                        onClick={() => setShowForecast((v) => !v)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                            showForecast
+                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-600'
+                                : 'bg-transparent border-slate-300/40 text-slate-500'
+                        }`}
+                    >
+                        {showForecast ? '📈 Đang bật dự báo' : '📈 Bật dự báo'}
+                    </button>
                 </div>
             </div>
 
-            {/* Chart - ONLY REAL PRICES */}
-            <ResponsiveContainer width="100%" height={400}>
-                <ComposedChart data={chartData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                    <defs>
-                        <linearGradient id="colorBuy" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
-                            <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="colorSell" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor={metalType === 'silver' ? '#94a3b8' : '#22c55e'} stopOpacity={0.3} />
-                            <stop offset="95%" stopColor={metalType === 'silver' ? '#94a3b8' : '#22c55e'} stopOpacity={0} />
-                        </linearGradient>
-                    </defs>
+            {loading ? (
+                <div className="flex items-center justify-center min-h-[360px]">
+                    <div className="text-center">
+                        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+                        <p className="text-sm text-gray-400">Đang tải dữ liệu biểu đồ...</p>
+                    </div>
+                </div>
+            ) : chartData.length === 0 ? (
+                <div className="flex items-center justify-center min-h-[360px]">
+                    <p className="text-gray-400 text-sm">Chưa có dữ liệu cho mã này. Bấm "Cập Nhật Ngay" để lấy giá mới nhất.</p>
+                </div>
+            ) : (
+                <ResponsiveContainer width="100%" height={380}>
+                    <ComposedChart data={chartData} margin={{ top: 10, right: 24, left: 10, bottom: 10 }}>
+                        <defs>
+                            <linearGradient id="colorBuy" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="#ef4444" stopOpacity={0.25} />
+                                <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
+                            </linearGradient>
+                            <linearGradient id="colorSell" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor={isSilver ? '#38bdf8' : '#10b981'} stopOpacity={0.28} />
+                                <stop offset="95%" stopColor={isSilver ? '#38bdf8' : '#10b981'} stopOpacity={0} />
+                            </linearGradient>
+                        </defs>
 
-                    <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.2} />
-                    <XAxis
-                        dataKey="time"
-                        stroke="#64748b"
-                        style={{ fontSize: '12px' }}
-                        angle={-45}
-                        textAnchor="end"
-                        height={80}
-                    />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                        <XAxis
+                            dataKey="time"
+                            stroke="#64748b"
+                            style={{ fontSize: '12px' }}
+                            tickMargin={8}
+                        />
+                        <YAxis
+                            stroke="#64748b"
+                            style={{ fontSize: '12px' }}
+                            domain={['auto', 'auto']}
+                            width={72}
+                            tickFormatter={(v) => formatAxisTick(v, currency)}
+                        />
+                        <Tooltip content={<CustomTooltip />} />
+                        <Legend />
 
-                    {/* Main Y Axis */}
-                    <YAxis
-                        stroke="#64748b"
-                        orientation="left"
-                        style={{ fontSize: '12px' }}
-                        domain={['auto', 'auto']}
-                        tickFormatter={(value) => {
-                            if (value >= 1000000) return `${(value / 1000000).toFixed(1)}Tr`
-                            return value
-                        }}
-                    />
-
-                    <Tooltip content={<CustomTooltip />} />
-                    <Legend />
-
-                    {/* Buy Price Area */}
-                    <Area
-                        name="Buy Price"
-                        type="monotone"
-                        dataKey="buyPrice"
-                        stroke="#ef4444"
-                        strokeWidth={3}
-                        fill="url(#colorBuy)"
-                        connectNulls
-                    />
-
-                    {/* Sell Price Area */}
-                    <Area
-                        name="Sell Price"
-                        type="monotone"
-                        dataKey="sellPrice"
-                        stroke={metalType === 'silver' ? '#94a3b8' : '#22c55e'}
-                        strokeWidth={3}
-                        fill="url(#colorSell)"
-                        connectNulls
-                    />
-                </ComposedChart>
-            </ResponsiveContainer>
+                        <Area
+                            name="Giá Mua vào"
+                            type="monotone"
+                            dataKey="buyPrice"
+                            stroke="#ef4444"
+                            strokeWidth={2.5}
+                            fill="url(#colorBuy)"
+                            dot={{ r: 3 }}
+                            activeDot={{ r: 5 }}
+                            connectNulls
+                        />
+                        <Area
+                            name="Giá Bán ra"
+                            type="monotone"
+                            dataKey="sellPrice"
+                            stroke={isSilver ? '#0284c7' : '#10b981'}
+                            strokeWidth={2.5}
+                            fill="url(#colorSell)"
+                            dot={{ r: 3 }}
+                            activeDot={{ r: 5 }}
+                            connectNulls
+                        />
+                        {showForecast && (
+                            <Line
+                                name="Dự báo xu hướng"
+                                type="monotone"
+                                dataKey="forecastSell"
+                                stroke="#f59e0b"
+                                strokeWidth={2.5}
+                                strokeDasharray="6 4"
+                                dot={{ r: 4, fill: '#f59e0b' }}
+                                connectNulls
+                            />
+                        )}
+                    </ComposedChart>
+                </ResponsiveContainer>
+            )}
         </div>
     )
 }

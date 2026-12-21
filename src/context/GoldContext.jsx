@@ -1,177 +1,204 @@
-import React, { createContext, useContext, useEffect, useCallback } from 'react'
-import { useRealtimeGold } from '../hooks/useRealtimeGold'
-import { supabase } from '../lib/supabase'
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import toast from 'react-hot-toast'
+import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import {
+    fetchLiveMarketPrices,
+    fetchInstrumentHistory,
+    MARKET_INSTRUMENTS,
+    INSTRUMENT_MAP
+} from '../api/realGoldPrices'
 
 const GoldContext = createContext(null)
+const SILVER_CACHE_KEY = 'goldsa_xag_history_v1'
 
-export const useGold = () => {
-    return useContext(GoldContext)
+export const useGold = () => useContext(GoldContext)
+
+const readSilverCache = () => {
+    try {
+        const raw = localStorage.getItem(SILVER_CACHE_KEY)
+        const parsed = raw ? JSON.parse(raw) : []
+        return Array.isArray(parsed) ? parsed : []
+    } catch {
+        return []
+    }
+}
+
+const writeSilverCache = (items) => {
+    try {
+        localStorage.setItem(SILVER_CACHE_KEY, JSON.stringify(items.slice(-60)))
+    } catch {
+        // Ignore quota errors
+    }
 }
 
 export const GoldProvider = ({ children }) => {
-    const { data, loading, error, setData } = useRealtimeGold()
+    const [livePrices, setLivePrices] = useState([])
+    const [selectedCode, setSelectedCode] = useState('SJL1L10')
+    const [selectedDays, setSelectedDays] = useState(14)
+    const [historyData, setHistoryData] = useState([])
+    const [silverSeries, setSilverSeries] = useState(() => readSilverCache())
+    const [loading, setLoading] = useState(true)
+    const [historyLoading, setHistoryLoading] = useState(false)
+    const [error, setError] = useState(null)
+    const [lastUpdate, setLastUpdate] = useState(null)
+    const [dbConnected, setDbConnected] = useState(false)
 
-    const handleManualUpdate = useCallback(async (isAuto = false) => {
-        if (!isAuto) {
-            console.log('🔄 Đang lấy giá vàng thật từ VNAppMob API...')
-        }
-
+    // Load lịch sử bạc từ Supabase nếu có kết nối
+    const fetchSilverFromDb = useCallback(async () => {
+        if (!isSupabaseConfigured) return []
         try {
-            const VNAPPMOB_API_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3ODEyNDY2NTAsImlhdCI6MTc3OTk1MDY1MCwic2NvcGUiOiJnb2xkIiwicGVybWlzc2lvbiI6MH0.MtYBzZAQuMhTjl57TajYHZiROgiUildg5UneuIiaJUM'
-            const newRecords = [] // Store all new records
+            const { data, error: dbErr } = await supabase
+                .from('gold_prices')
+                .select('*')
+                .eq('code', 'XAGUSD')
+                .order('updated_at', { ascending: true })
+                .limit(60)
+            if (dbErr) throw dbErr
+            setDbConnected(true)
+            return data || []
+        } catch {
+            return []
+        }
+    }, [])
 
-            // Lấy SJC
-            try {
-                // console.log('📡 Fetching SJC...')
-                const res = await fetch('https://api.vnappmob.com/api/v2/gold/sjc', {
-                    headers: { 'Authorization': `Bearer ${VNAPPMOB_API_KEY}`, 'Content-Type': 'application/json' }
+    // Cập nhật giá live toàn thị trường (Vàng VN + XAU + XAG)
+    const handleManualUpdate = useCallback(async (isAuto = false) => {
+        try {
+            if (!isAuto) setLoading(true)
+            const freshPrices = await fetchLiveMarketPrices()
+            setLivePrices(freshPrices)
+            setLastUpdate(new Date())
+            setError(null)
+
+            // Lưu điểm bạc mới vào chuỗi lịch sử bạc (local + state)
+            const silverNow = freshPrices.find((p) => p.code === 'XAGUSD')
+            if (silverNow) {
+                setSilverSeries((prev) => {
+                    const last = prev[prev.length - 1]
+                    const isSameMinute =
+                        last &&
+                        Math.abs(new Date(silverNow.updated_at) - new Date(last.updated_at)) < 45000 &&
+                        last.buy_price === silverNow.buy_price
+                    if (isSameMinute) return prev
+                    const next = [...prev, silverNow].slice(-60)
+                    writeSilverCache(next)
+                    return next
                 })
-                if (res.ok) {
-                    const data = await res.json()
-                    // console.log('✅ SJC:', data)
-                    if (data.results?.[0]) {
-                        newRecords.push({
-                            brand: 'SJC',
-                            buy_price: parseFloat(data.results[0].buy_1l) || 0,
-                            sell_price: parseFloat(data.results[0].sell_1l) || 0,
-                            metal_type: 'gold',
-                            currency: 'VND',
-                            updated_at: new Date().toISOString()
-                        })
+            }
+
+            // Đồng bộ nền vào Supabase nếu đã cấu hình & có phiên đăng nhập
+            if (isSupabaseConfigured) {
+                try {
+                    const { data: sessionData } = await supabase.auth.getSession()
+                    if (sessionData?.session) {
+                        const { error: insertErr } = await supabase
+                            .from('gold_prices')
+                            .insert(freshPrices)
+                        if (!insertErr) {
+                            setDbConnected(true)
+                        }
                     }
+                } catch {
+                    // Không làm gián đoạn UX nếu DB đang pause
                 }
-            } catch (err) { console.warn('⚠️ SJC:', err.message) }
+            }
 
-            // Lấy giá Bạc (SILVER) thật từ quốc tế (GoldPrice.org)
+            if (!isAuto) {
+                toast.success(`Đã cập nhật ${freshPrices.length} bảng giá vàng & bạc!`)
+            }
+        } catch (err) {
+            setError(err.message)
+            if (!isAuto) {
+                toast.error(`Lỗi cập nhật giá: ${err.message}`)
+            }
+        } finally {
+            setLoading(false)
+        }
+    }, [])
+
+    // Load lịch sử theo mã đang chọn & số ngày
+    useEffect(() => {
+        let cancelled = false
+
+        const loadHistory = async () => {
+            setHistoryLoading(true)
             try {
-                // console.log('📡 Fetching Real Silver Price...')
-                const targetUrl = 'https://data-asg.goldprice.org/dbXRates/USD'
-                const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}&timestamp=${new Date().getTime()}`
-
-                const res = await fetch(proxyUrl)
-
-                if (res.ok) {
-                    const data = await res.json()
-                    if (data.items && data.items.length > 0) {
-                        const priceUSD = data.items[0].xagPrice
-                        const exchangeRate = 25480
-                        const priceVNDPerTael = (priceUSD * exchangeRate) / 0.829426
-
-                        newRecords.push({
-                            brand: 'SILVER (W)',
-                            buy_price: parseFloat(priceVNDPerTael.toFixed(0)),
-                            sell_price: parseFloat((priceVNDPerTael + 50000).toFixed(0)),
-                            metal_type: 'silver',
-                            currency: 'VND',
-                            updated_at: new Date().toISOString()
-                        })
+                const inst = INSTRUMENT_MAP[selectedCode]
+                if (inst?.hasVangTodayHistory) {
+                    const items = await fetchInstrumentHistory(selectedCode, selectedDays)
+                    if (!cancelled) setHistoryData(items)
+                } else if (selectedCode === 'XAGUSD') {
+                    const dbItems = await fetchSilverFromDb()
+                    if (!cancelled) {
+                        if (dbItems.length > 0) {
+                            setHistoryData(dbItems)
+                        } else {
+                            setHistoryData(silverSeries)
+                        }
                     }
                 }
             } catch (err) {
-                // Silver API often fails with CORS, suppress warning in auto mode
-                if (!isAuto) console.warn('⚠️ SILVER API:', err.message)
+                console.warn('History fetch warning:', err.message)
+            } finally {
+                if (!cancelled) setHistoryLoading(false)
             }
-
-            // Lấy PNJ
-            try {
-                // console.log('📡 Fetching PNJ...')
-                const res = await fetch('https://api.vnappmob.com/api/v2/gold/pnj', {
-                    headers: { 'Authorization': `Bearer ${VNAPPMOB_API_KEY}`, 'Content-Type': 'application/json' }
-                })
-                if (res.ok) {
-                    const data = await res.json()
-                    // console.log('✅ PNJ:', data)
-                    if (data.results?.[0]) {
-                        newRecords.push({
-                            brand: 'PNJ',
-                            buy_price: parseFloat(data.results[0].buy_sjc99_1l || data.results[0].buy || 0),
-                            sell_price: parseFloat(data.results[0].sell_sjc99_1l || data.results[0].sell || 0),
-                            metal_type: 'gold',
-                            currency: 'VND',
-                            updated_at: new Date().toISOString()
-                        })
-                    }
-                }
-            } catch (err) { console.warn('⚠️ PNJ:', err.message) }
-
-            // Lấy DOJI
-            try {
-                // console.log('📡 Fetching DOJI...')
-                const res = await fetch('https://api.vnappmob.com/api/v2/gold/doji', {
-                    headers: { 'Authorization': `Bearer ${VNAPPMOB_API_KEY}`, 'Content-Type': 'application/json' }
-                })
-                if (res.ok) {
-                    const data = await res.json()
-                    // console.log('✅ DOJI:', data)
-                    if (data.results?.[0]) {
-                        newRecords.push({
-                            brand: 'DOJI',
-                            buy_price: parseFloat(data.results[0].buy_hcm) || 0,
-                            sell_price: parseFloat(data.results[0].sell_hcm) || 0,
-                            metal_type: 'gold',
-                            currency: 'VND',
-                            updated_at: new Date().toISOString()
-                        })
-                    }
-                }
-            } catch (err) { console.warn('⚠️ DOJI:', err.message) }
-
-            // CRITICAL CHANGE: Update Valid Data Locally FIRST
-            if (newRecords.length > 0) {
-                if (!isAuto) console.log('⚡ Updating Local UI State immediately...')
-
-                // Update local state via hook's setData
-                setData(prev => {
-                    const updated = [...prev, ...newRecords];
-                    // Keep only last 50
-                    return updated.length > 50 ? updated.slice(-50) : updated;
-                });
-
-                const brands = newRecords.map(d => d.brand).join(', ')
-
-                // Then try to save to DB (Background Sync)
-                try {
-                    const { error } = await supabase.from('gold_prices').insert(newRecords)
-                    if (error) {
-                        if (!isAuto) {
-                            console.warn('⚠️ Could not save to DB (Guest mode or RLS blocked):', error.message)
-                            alert(`✅ Đã lấy dữ liệu thành công! (Guest Mode)\n\n🇻🇳 Giá: ${brands}\n\nLưu ý: Bạn đang xem ở chế độ Khách (Guest). Dữ liệu này chỉ hiển thị trên máy của bạn.`)
-                        }
-                    } else {
-                        if (!isAuto) alert(`✅ Thành công!\n\n🇻🇳 Đã cập nhật: ${brands}\n\nDữ liệu đã được lưu vào hệ thống.`)
-                    }
-                } catch (dbErr) {
-                    console.warn('⚠️ DB Error:', dbErr)
-                }
-
-            } else {
-                if (!isAuto) {
-                    // Only throw if manual, otherwise just silent fail
-                    throw new Error('Không lấy được dữ liệu từ nguồn VNAppMob')
-                }
-            }
-        } catch (error) {
-            console.error('❌:', error)
-            if (!isAuto) alert(`❌ Lỗi: ${error.message}`)
         }
-    }, [setData])
 
-    // Auto-update every 60 seconds
+        loadHistory()
+        return () => {
+            cancelled = true
+        }
+    }, [selectedCode, selectedDays, fetchSilverFromDb])
+
+    // Đồng bộ lại biểu đồ bạc khi có điểm live mới
     useEffect(() => {
-        // Initial fetch if empty
-        if (!data || data.length === 0) {
-            handleManualUpdate(true)
+        if (selectedCode === 'XAGUSD' && silverSeries.length > 0) {
+            setHistoryData((prev) => (prev.length >= silverSeries.length ? prev : silverSeries))
         }
+    }, [selectedCode, silverSeries])
 
+    // Fetch lần đầu & auto refresh mỗi 60 giây
+    useEffect(() => {
+        handleManualUpdate(true)
         const interval = setInterval(() => {
             handleManualUpdate(true)
-        }, 60000) // 60 seconds
-
+        }, 60000)
         return () => clearInterval(interval)
-    }, [])
+    }, [handleManualUpdate])
+
+    const selectedInstrument = useMemo(
+        () => INSTRUMENT_MAP[selectedCode] || MARKET_INSTRUMENTS[0],
+        [selectedCode]
+    )
+
+    const selectedLivePrice = useMemo(
+        () => livePrices.find((p) => p.code === selectedCode) || null,
+        [livePrices, selectedCode]
+    )
+
+    const value = {
+        // Dữ liệu mới chuẩn hóa
+        instruments: MARKET_INSTRUMENTS,
+        livePrices,
+        selectedCode,
+        setSelectedCode,
+        selectedDays,
+        setSelectedDays,
+        selectedInstrument,
+        selectedLivePrice,
+        historyData,
+        historyLoading,
+        lastUpdate,
+        dbConnected,
+        // Tương thích ngược với các component cũ (PortfolioTracker, v.v.)
+        data: livePrices,
+        loading,
+        error,
+        handleManualUpdate
+    }
 
     return (
-        <GoldContext.Provider value={{ data, loading, error, handleManualUpdate }}>
+        <GoldContext.Provider value={value}>
             {children}
         </GoldContext.Provider>
     )

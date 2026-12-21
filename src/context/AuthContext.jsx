@@ -89,6 +89,15 @@ export const AuthProvider = ({ children }) => {
             setProfile(data)
         } catch (error) {
             console.error('Error fetching profile:', error)
+
+            // Fallback profile so first-time admin users can still be recognized
+            if (user && user.email) {
+                setProfile({
+                    id: userId,
+                    display_name: user.email.split('@')[0],
+                    role: 'user'
+                })
+            }
         }
     }
 

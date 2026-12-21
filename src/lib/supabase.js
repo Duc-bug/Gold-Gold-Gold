@@ -1,23 +1,30 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || import.meta.env.NEXT_PUBLIC_SUPABASE_URL
+const supabaseAnonKey =
+    import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
-if (!supabaseUrl || !supabaseAnonKey) {
-    throw new Error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY. Check your .env file.')
-}
+export const isSupabaseConfigured = Boolean(
+    supabaseUrl &&
+    supabaseAnonKey &&
+    !supabaseUrl.includes('your-project-id')
+)
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+export const supabase = isSupabaseConfigured
+    ? createClient(supabaseUrl, supabaseAnonKey)
+    : createClient('https://placeholder.supabase.co', 'placeholder-anon-key')
 
-// Optional: Test connection
 export const testConnection = async () => {
+    if (!isSupabaseConfigured) {
+        return { ok: false, error: 'Chưa cấu hình VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY trong .env' }
+    }
     try {
-        const { data, error } = await supabase.from('gold_prices').select('*').limit(1)
+        const { error } = await supabase.from('gold_prices').select('id').limit(1)
         if (error) throw error
-        console.log('✅ Supabase connected successfully')
-        return true
+        return { ok: true, error: null }
     } catch (error) {
-        console.error('❌ Supabase connection error:', error.message)
-        return false
+        return { ok: false, error: error.message }
     }
 }

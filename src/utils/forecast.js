@@ -15,7 +15,6 @@ export const calculateLinearRegression = (data, priceField = 'buy_price') => {
     }
 
     // Prepare data points
-    const n = data.length
     const points = data
         .map((item, index) => ({
             x: index,
@@ -23,7 +22,8 @@ export const calculateLinearRegression = (data, priceField = 'buy_price') => {
         }))
         .filter(p => p.y > 0)
 
-    if (points.length < 2) {
+    const n = points.length
+    if (n < 2) {
         return { slope: 0, intercept: 0, predictions: [] }
     }
 
@@ -33,8 +33,13 @@ export const calculateLinearRegression = (data, priceField = 'buy_price') => {
     const sumXY = points.reduce((sum, p) => sum + (p.x * p.y), 0)
     const sumXX = points.reduce((sum, p) => sum + (p.x * p.x), 0)
 
+    const denominator = n * sumXX - sumX * sumX
+    if (denominator === 0) {
+        return { slope: 0, intercept: sumY / n, predictions: [] }
+    }
+
     // Linear regression formula: y = mx + b
-    const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX)
+    const slope = (n * sumXY - sumX * sumY) / denominator
     const intercept = (sumY - slope * sumX) / n
 
     return { slope, intercept, predictions: [] }

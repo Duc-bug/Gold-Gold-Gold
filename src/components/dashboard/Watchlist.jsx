@@ -9,7 +9,7 @@ const Watchlist = () => {
     const [adding, setAdding] = useState(false)
     const [newBrand, setNewBrand] = useState('')
 
-    const availableBrands = ['SJC', 'PNJ', 'DOJI', 'BERJAYA', 'SILVER (W)']
+    const availableBrands = ['SJC', 'PNJ', 'DOJI', 'BERJAYA']
 
     useEffect(() => {
         if (user) {
