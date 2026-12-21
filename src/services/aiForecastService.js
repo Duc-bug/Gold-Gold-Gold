@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai'
 
 const SYSTEM_PROMPT =
-    'Bạn là chuyên viên phân tích thị trường vàng và bạc. Trả lời bằng tiếng Việt ngắn gọn, trực diện, có căn cứ từ số liệu được cung cấp, không bịa số.'
+    'Bạn là chuyên viên phân tích thị trường vàng và bạc. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, dựa đúng trên số liệu thực tế được cung cấp, không bịa số.'
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
     const controller = new AbortController()
@@ -24,7 +24,7 @@ function buildForecastPrompt({ livePrices, selectedInstrument, historyData, tech
         .map((h) => `${h.dateLabel || h.updated_at}: Mua ${h.buy_price}, Bán ${h.sell_price} ${h.currency}`)
         .join('\n')
 
-    return `Dựa trên dữ liệu thị trường thực tế sau, hãy đưa ra dự đoán ngắn hạn cho ${selectedInstrument?.brand || 'SJC 9999'} (${currency}):
+    return `Phân tích và dự đoán ngắn hạn cho ${selectedInstrument?.brand || 'SJC 9999'} (${currency}) dựa trên dữ liệu thực tế:
 
 Bảng giá hiện tại:
 ${marketSummary || 'Chưa có'}
@@ -33,23 +33,23 @@ Lịch sử gần nhất:
 ${recentHistory || 'Chưa có'}
 
 Chỉ báo kỹ thuật:
-- Tín hiệu tổng hợp: ${tech.signal}
+- Tín hiệu: ${tech.signal}
 - RSI(14): ${tech.rsi !== null ? tech.rsi.toFixed(1) : 'N/A'}
 - SMA5: ${tech.sma5 || 'N/A'} | SMA10: ${tech.sma10 || 'N/A'}
 - Hỗ trợ / Kháng cự: ${tech.support || 'N/A'} / ${tech.resistance || 'N/A'}
 - Spread: ${tech.spreadPct.toFixed(2)}%
-- Dự báo định lượng 3 phiên: ${tech.forecastTarget || 'N/A'} (${tech.forecastDeltaPct >= 0 ? '+' : ''}${tech.forecastDeltaPct.toFixed(2)}%)
+- Mục tiêu hồi quy 3 phiên: ${tech.forecastTarget || 'N/A'} (${tech.forecastDeltaPct >= 0 ? '+' : ''}${tech.forecastDeltaPct.toFixed(2)}%)
 - Tỷ lệ Vàng/Bạc (XAU/XAG): ${tech.goldSilverRatio ? tech.goldSilverRatio.toFixed(1) : 'N/A'}
 
-Trình bày ngắn gọn đúng 3 mục:
-1. **Xu hướng hiện tại** (1–2 câu nêu rõ lực mua/bán và spread).
-2. **Dự đoán 3–7 ngày tới** (kịch bản chính: tăng / đi ngang / điều chỉnh, vùng giá kỳ vọng).
-3. **Lưu ý rủi ro** (1 câu ngắn, nhấn mạnh chỉ mang tính tham khảo).`
+Trả lời ngắn gọn đúng 3 ý gạch đầu dòng:
+- **Xu hướng hiện tại:** (1–2 câu về giá, lực mua/bán, spread).
+- **Dự đoán 3–7 ngày tới:** (kịch bản tăng / đi ngang / điều chỉnh và vùng giá kỳ vọng).
+- **Rủi ro cần lưu ý:** (1 câu ngắn gọn, mang tính tham khảo).`
 }
 
 async function tryGemini(apiKey, prompt) {
     const client = new GoogleGenAI({ apiKey })
-    const models = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen']
+    const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
     let lastErr = null
 
     for (const model of models) {
@@ -70,13 +70,13 @@ async function tryGemini(apiKey, prompt) {
     throw lastErr || new Error('Gemini không phản hồi')
 }
 
-async function tryGroq(apiKey, prompt) {
-    const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']
+async function tryCerebras(apiKey, prompt) {
+    const models = ['llama-3.3-70b', 'llama3.1-8b']
     let lastErr = null
 
     for (const model of models) {
         try {
-            const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+            const res = await fetchWithTimeout('https://api.cerebras.ai/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -85,7 +85,7 @@ async function tryGroq(apiKey, prompt) {
                 body: JSON.stringify({
                     model,
                     temperature: 0.3,
-                    max_tokens: 550,
+                    max_tokens: 500,
                     messages: [
                         { role: 'system', content: SYSTEM_PROMPT },
                         { role: 'user', content: prompt }
@@ -93,52 +93,65 @@ async function tryGroq(apiKey, prompt) {
                 })
             })
             const json = await res.json()
-            if (!res.ok) throw new Error(json?.error?.message || `Groq HTTP ${res.status}`)
+            if (!res.ok) throw new Error(json?.error?.message || `Cerebras HTTP ${res.status}`)
             const text = json?.choices?.[0]?.message?.content
-            if (text) return { text, provider: `Groq (${model})` }
+            if (text) return { text, provider: `Cerebras (${model})` }
         } catch (err) {
             lastErr = err
         }
     }
-    throw lastErr || new Error('Groq không phản hồi')
+    throw lastErr || new Error('Cerebras không phản hồi')
 }
 
 async function tryOpenRouter(apiKey, prompt) {
-    const models = [
-        'meta-llama/llama-3.3-70b-instruct:free',
-        'google/gemma-3-27b-it:free'
-    ]
-    let lastErr = null
+    const res = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+            'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://goldsa.app',
+            'X-Title': 'GoldSA'
+        },
+        body: JSON.stringify({
+            model: 'openrouter/free',
+            temperature: 0.3,
+            max_tokens: 900,
+            messages: [
+                { role: 'system', content: SYSTEM_PROMPT },
+                { role: 'user', content: prompt }
+            ]
+        })
+    }, 20000)
+    const json = await res.json()
+    if (!res.ok) throw new Error(json?.error?.message || `OpenRouter HTTP ${res.status}`)
+    const text = json?.choices?.[0]?.message?.content?.trim()
+    if (!text) throw new Error('OpenRouter không trả nội dung')
+    const modelName = json?.model ? json.model.split('/').pop().replace(':free', '') : 'free'
+    return { text, provider: `OpenRouter (${modelName})` }
+}
 
-    for (const model of models) {
-        try {
-            const res = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${apiKey}`,
-                    'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://goldsa.app',
-                    'X-Title': 'GoldSA'
-                },
-                body: JSON.stringify({
-                    model,
-                    temperature: 0.3,
-                    max_tokens: 550,
-                    messages: [
-                        { role: 'system', content: SYSTEM_PROMPT },
-                        { role: 'user', content: prompt }
-                    ]
-                })
-            })
-            const json = await res.json()
-            if (!res.ok) throw new Error(json?.error?.message || `OpenRouter HTTP ${res.status}`)
-            const text = json?.choices?.[0]?.message?.content
-            if (text) return { text, provider: `OpenRouter (${model.split('/')[1]})` }
-        } catch (err) {
-            lastErr = err
-        }
-    }
-    throw lastErr || new Error('OpenRouter không phản hồi')
+async function tryMistral(apiKey, prompt) {
+    const res = await fetchWithTimeout('https://api.mistral.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+            model: 'mistral-small-latest',
+            temperature: 0.3,
+            max_tokens: 500,
+            messages: [
+                { role: 'system', content: SYSTEM_PROMPT },
+                { role: 'user', content: prompt }
+            ]
+        })
+    })
+    const json = await res.json()
+    if (!res.ok) throw new Error(json?.error?.message || `Mistral HTTP ${res.status}`)
+    const text = json?.choices?.[0]?.message?.content
+    if (!text) throw new Error('Mistral không trả nội dung')
+    return { text, provider: 'Mistral Free (mistral-small)' }
 }
 
 async function tryPollinations(prompt) {
@@ -152,15 +165,13 @@ async function tryPollinations(prompt) {
                 { role: 'user', content: prompt }
             ]
         })
-    }, 12000)
+    }, 10000)
 
-    if (!res.ok) {
-        throw new Error(`Pollinations HTTP ${res.status}`)
-    }
+    if (!res.ok) throw new Error(`Pollinations HTTP ${res.status}`)
     const json = await res.json()
     const text = json?.choices?.[0]?.message?.content
     if (!text) throw new Error('Pollinations không trả nội dung')
-    return { text, provider: 'Pollinations AI (Miễn phí không cần key)' }
+    return { text, provider: 'Pollinations AI (Miễn phí)' }
 }
 
 function buildQuantitativeFallback({ selectedInstrument, tech }) {
@@ -169,7 +180,7 @@ function buildQuantitativeFallback({ selectedInstrument, tech }) {
     const fmt = (v) => {
         if (!v) return '—'
         return currency === 'VND'
-            ? `${Math.round(v).toLocaleString('vi-VN')} ₫`
+            ? `${Math.round(v).toLocaleString('vi-VN')}₫`
             : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: v < 100 ? 3 : 2 })}`
     }
 
@@ -180,61 +191,71 @@ function buildQuantitativeFallback({ selectedInstrument, tech }) {
                 ? `nghiêng về **điều chỉnh giảm** (${tech.forecastDeltaPct.toFixed(2)}%)`
                 : `**đi ngang tích lũy** (${tech.forecastDeltaPct >= 0 ? '+' : ''}${tech.forecastDeltaPct.toFixed(2)}%)`
 
-    const text = `1. **Xu hướng hiện tại:** ${name} đang ở trạng thái **${tech.signal}**${tech.rsi !== null ? ` với RSI(14) = ${tech.rsi.toFixed(1)}` : ''}. Chênh lệch mua - bán (spread) ở mức **${tech.spreadPct.toFixed(2)}%**.
-2. **Dự đoán 3–7 ngày tới:** Mô hình hồi quy kết hợp đường trung bình (SMA5/SMA10) cho kịch bản ${directionText}, vùng giá mục tiêu quanh **${fmt(tech.forecastTarget)}** (hỗ trợ ${fmt(tech.support)} — kháng cự ${fmt(tech.resistance)}).
-3. **Lưu ý rủi ro:** ${tech.insights[0] || 'Theo dõi thêm biến động giá thế giới.'} *Dự đoán chỉ mang tính tham khảo kỹ thuật, không phải lời khuyên đầu tư.*`
+    const rsiNote =
+        tech.rsi !== null
+            ? tech.rsi <= 35
+                ? `RSI(14) = ${tech.rsi.toFixed(1)} đang gần vùng quá bán, mở ra khả năng hồi kỹ thuật.`
+                : tech.rsi >= 70
+                    ? `RSI(14) = ${tech.rsi.toFixed(1)} đang ở vùng quá mua, cần đề phòng chốt lời.`
+                    : `RSI(14) = ${tech.rsi.toFixed(1)} ở vùng trung tính.`
+            : ''
 
-    return { text, provider: 'Mô hình định lượng tự động (Dự phòng)' }
+    const text = `- **Xu hướng hiện tại:** ${name} đang ở trạng thái **${tech.signal}**. ${rsiNote} Chênh lệch mua - bán ở mức **${tech.spreadPct.toFixed(2)}%**.
+- **Dự đoán 3–7 ngày tới:** Mô hình hồi quy dự kiến giá ${directionText}, mục tiêu quanh **${fmt(tech.forecastTarget)}** trong biên độ hỗ trợ **${fmt(tech.support)}** – kháng cự **${fmt(tech.resistance)}**.
+- **Rủi ro cần lưu ý:** ${tech.spreadPct >= 2.5 ? 'Biên độ mua - bán đang rộng, không thuận lợi cho giao dịch lướt sóng ngắn hạn.' : 'Theo dõi sát biến động giá vàng/bạc thế giới (XAU/XAG).'} *Số liệu chỉ mang tính tham khảo.*`
+
+    return { text, provider: 'Phân tích định lượng tự động' }
 }
 
 /**
- * Tự động chạy chuỗi fallback:
- * Gemini Free -> Groq Free -> OpenRouter Free -> Pollinations (No-key) -> Định lượng tự động
+ * Chuỗi dự đoán tự động có Fallback đa tầng:
+ * Gemini Free -> Cerebras Free -> OpenRouter Free -> Mistral Free -> Pollinations (No-key) -> Định lượng tự động
  */
-export async function runAutoForecast({ livePrices, selectedInstrument, historyData, tech, keys = {} }) {
+export async function runAutoForecast({ livePrices, selectedInstrument, historyData, tech }) {
     const prompt = buildForecastPrompt({ livePrices, selectedInstrument, historyData, tech })
-    const attempts = []
 
-    const geminiKey = (keys.gemini || import.meta.env.VITE_GEMINI_API_KEY || '').trim()
-    const groqKey = (keys.groq || import.meta.env.VITE_GROQ_API_KEY || '').trim()
-    const openRouterKey = (keys.openrouter || import.meta.env.VITE_OPENROUTER_API_KEY || '').trim()
+    const geminiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim()
+    const cerebrasKey = (import.meta.env.VITE_CEREBRAS_API_KEY || '').trim()
+    const openRouterKey = (import.meta.env.VITE_OPENROUTER_API_KEY || '').trim()
+    const mistralKey = (import.meta.env.VITE_MISTRAL_API_KEY || '').trim()
 
     if (geminiKey) {
         try {
-            const result = await tryGemini(geminiKey, prompt)
-            return { ...result, attempts }
+            return await tryGemini(geminiKey, prompt)
         } catch (err) {
-            attempts.push(`Gemini: ${err.message}`)
-        }
-    }
-
-    if (groqKey) {
-        try {
-            const result = await tryGroq(groqKey, prompt)
-            return { ...result, attempts }
-        } catch (err) {
-            attempts.push(`Groq: ${err.message}`)
+            console.warn('Gemini fallback:', err.message)
         }
     }
 
     if (openRouterKey) {
         try {
-            const result = await tryOpenRouter(openRouterKey, prompt)
-            return { ...result, attempts }
+            return await tryOpenRouter(openRouterKey, prompt)
         } catch (err) {
-            attempts.push(`OpenRouter: ${err.message}`)
+            console.warn('OpenRouter fallback:', err.message)
         }
     }
 
-    // Luôn thử Pollinations miễn phí không cần key
-    try {
-        const result = await tryPollinations(prompt)
-        return { ...result, attempts }
-    } catch (err) {
-        attempts.push(`Pollinations: ${err.message}`)
+    if (cerebrasKey) {
+        try {
+            return await tryCerebras(cerebrasKey, prompt)
+        } catch (err) {
+            console.warn('Cerebras fallback:', err.message)
+        }
     }
 
-    // Fallback cuối cùng: luôn có kết quả ngay lập tức
-    const fallback = buildQuantitativeFallback({ selectedInstrument, tech })
-    return { ...fallback, attempts }
+    if (mistralKey) {
+        try {
+            return await tryMistral(mistralKey, prompt)
+        } catch (err) {
+            console.warn('Mistral fallback:', err.message)
+        }
+    }
+
+    try {
+        return await tryPollinations(prompt)
+    } catch (err) {
+        console.warn('Pollinations fallback:', err.message)
+    }
+
+    return buildQuantitativeFallback({ selectedInstrument, tech })
 }

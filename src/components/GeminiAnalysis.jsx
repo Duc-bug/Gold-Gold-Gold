@@ -6,7 +6,7 @@ import { runAutoForecast } from '../services/aiForecastService'
 const formatVal = (value, currency) => {
     if (value == null || Number.isNaN(Number(value)) || Number(value) === 0) return '—'
     const num = Number(value)
-    if (currency === 'VND') return `${Math.round(num).toLocaleString('vi-VN')} ₫`
+    if (currency === 'VND') return `${Math.round(num).toLocaleString('vi-VN')}₫`
     return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
 }
 
@@ -57,27 +57,37 @@ const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [] 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedInstrument?.code, historyData.length, livePrices.length])
 
-    const signalColor =
+    const signalStyle =
         tech.signalTone === 'up'
-            ? 'text-[#0f766e] bg-[#ecfdf5] border-[#99f6e4]'
+            ? 'text-[#047857] bg-[#ecfdf5] border-[#a7f3d0]'
             : tech.signalTone === 'down'
-                ? 'text-[#b91c1c] bg-[#fef2f2] border-[#fecaca]'
-                : 'text-[#92400e] bg-[#fef9e7] border-[#fde68a]'
+                ? 'text-[#dc2626] bg-[#fef2f2] border-[#fecaca]'
+                : 'text-[#b45309] bg-[#fffbeb] border-[#fde68a]'
+
+    const rsiValue = tech.rsi !== null ? Math.min(100, Math.max(0, tech.rsi)) : null
+    const rsiLabel =
+        rsiValue === null
+            ? 'Chưa đủ dữ liệu'
+            : rsiValue >= 70
+                ? 'Quá mua'
+                : rsiValue <= 30
+                    ? 'Quá bán'
+                    : 'Cân bằng'
 
     return (
         <div className="desk-panel">
             {/* Header */}
-            <div className="px-4 py-3 border-b border-[#e2e2dc] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <h2 className="text-sm font-semibold text-[#121417]">
-                        Dự đoán AI tự động — {selectedInstrument?.brand || 'SJC 9999'}
+            <div className="px-5 py-3.5 border-b border-[#e5e7eb] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="text-sm font-semibold text-[#111827]">
+                        Nhận định &amp; Dự đoán — {selectedInstrument?.brand || 'SJC 9999'}
                     </h2>
-                    <span className={`text-xs font-semibold px-2 py-0.5 border rounded-[2px] ${signalColor}`}>
+                    <span className={`text-xs font-semibold px-2 py-0.5 border rounded-[3px] ${signalStyle}`}>
                         {tech.signal}
                     </span>
                     {activeProvider && (
-                        <span className="text-[11px] text-[#7c8391] num-mono">
-                            Nguồn: {activeProvider}
+                        <span className="text-xs text-[#6b7280]">
+                            · {activeProvider}
                         </span>
                     )}
                 </div>
@@ -85,70 +95,96 @@ const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [] 
                 <button
                     onClick={() => executeAutoForecast(true)}
                     disabled={loading || livePrices.length === 0}
-                    className="desk-btn-primary text-xs"
+                    className="desk-btn text-xs"
                 >
-                    {loading ? 'Đang dự đoán...' : 'Dự đoán lại'}
+                    {loading ? 'Đang cập nhật...' : 'Làm mới dự đoán'}
                 </button>
             </div>
 
-            <div className="p-4 space-y-4">
-                {/* Dải 6 chỉ số kỹ thuật */}
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-[#e2e2dc] divide-y md:divide-y-0 md:divide-x divide-[#e2e2dc]">
-                    <div className="p-3">
-                        <div className="text-[11px] text-[#7c8391] mb-1">RSI (14)</div>
-                        <div className="text-base font-semibold num-mono text-[#121417]">
-                            {tech.rsi !== null ? tech.rsi.toFixed(1) : '—'}
-                        </div>
+            {/* Body 2 cột cân đối */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#e5e7eb]">
+                {/* Cột trái: Nhận định AI / Dự đoán */}
+                <div className="lg:col-span-7 p-5">
+                    <div className="text-xs font-semibold text-[#6b7280] mb-3">
+                        Tóm tắt kịch bản ngắn hạn (3–7 ngày)
                     </div>
-                    <div className="p-3">
-                        <div className="text-[11px] text-[#7c8391] mb-1">SMA 5 phiên</div>
-                        <div className="text-sm font-semibold num-mono text-[#121417]">
-                            {formatVal(tech.sma5, currency)}
-                        </div>
-                    </div>
-                    <div className="p-3">
-                        <div className="text-[11px] text-[#7c8391] mb-1">SMA 10 phiên</div>
-                        <div className="text-sm font-semibold num-mono text-[#121417]">
-                            {formatVal(tech.sma10, currency)}
-                        </div>
-                    </div>
-                    <div className="p-3">
-                        <div className="text-[11px] text-[#7c8391] mb-1">Hỗ trợ / Kháng cự</div>
-                        <div className="text-xs font-semibold num-mono text-[#121417]">
-                            {formatVal(tech.support, currency)}
-                            <span className="text-[#7c8391]"> / </span>
-                            {formatVal(tech.resistance, currency)}
-                        </div>
-                    </div>
-                    <div className="p-3">
-                        <div className="text-[11px] text-[#7c8391] mb-1">Mục tiêu 3 phiên</div>
-                        <div className="text-sm font-semibold num-mono text-[#a16207]">
-                            {formatVal(tech.forecastTarget, currency)}
-                        </div>
-                    </div>
-                    <div className="p-3">
-                        <div className="text-[11px] text-[#7c8391] mb-1">Tỷ lệ XAU / XAG</div>
-                        <div className="text-base font-semibold num-mono text-[#121417]">
-                            {tech.goldSilverRatio ? `${tech.goldSilverRatio.toFixed(1)}x` : '—'}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Nội dung dự đoán tự động */}
-                <div className="p-4 bg-[#f9f9f7] border border-[#e2e2dc] rounded-[3px]">
                     {loading && !forecastText ? (
-                        <p className="text-xs text-[#7c8391] num-mono">
-                            Đang tự động phân tích và dự đoán xu hướng...
+                        <p className="text-sm text-[#6b7280]">
+                            Đang tổng hợp dữ liệu và tạo dự đoán...
                         </p>
                     ) : forecastText ? (
-                        <div className="prose prose-sm max-w-none text-[#121417] leading-relaxed">
+                        <div className="prose prose-sm max-w-none text-[#1f2937] leading-relaxed [&_ul]:space-y-2 [&_ul]:pl-4 [&_p]:mb-2 [&_strong]:text-[#111827]">
                             <ReactMarkdown>{forecastText}</ReactMarkdown>
                         </div>
                     ) : (
-                        <p className="text-xs text-[#7c8391]">
-                            Đang chờ dữ liệu giá để tự động dự đoán...
+                        <p className="text-sm text-[#6b7280]">
+                            Đang chờ dữ liệu giá...
                         </p>
                     )}
+                </div>
+
+                {/* Cột phải: Chỉ số kỹ thuật rõ ràng, không rớt chữ */}
+                <div className="lg:col-span-5 p-5 bg-[#fafbfc] space-y-4">
+                    {/* Thanh RSI trực quan */}
+                    <div>
+                        <div className="flex items-center justify-between text-xs mb-1.5">
+                            <span className="font-medium text-[#4b5563]">Chỉ số RSI (14)</span>
+                            <span className="num-tabular font-semibold text-[#111827]">
+                                {rsiValue !== null ? `${rsiValue.toFixed(1)} · ${rsiLabel}` : '—'}
+                            </span>
+                        </div>
+                        <div className="h-1.5 w-full bg-[#e5e7eb] rounded-sm overflow-hidden relative">
+                            <div
+                                className="h-full bg-[#111827] transition-all duration-300"
+                                style={{ width: `${rsiValue ?? 0}%` }}
+                            />
+                        </div>
+                        <div className="flex justify-between text-[11px] text-[#9ca3af] mt-1 num-tabular">
+                            <span>0 (Quá bán)</span>
+                            <span>50</span>
+                            <span>100 (Quá mua)</span>
+                        </div>
+                    </div>
+
+                    {/* Bảng chỉ số 2 cột thoáng */}
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-3 pt-2 border-t border-[#e5e7eb]">
+                        <div>
+                            <div className="text-xs text-[#6b7280]">Mục tiêu 3 phiên</div>
+                            <div className="text-sm font-bold num-tabular text-[#b45309] whitespace-nowrap mt-0.5">
+                                {formatVal(tech.forecastTarget, currency)}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-xs text-[#6b7280]">Tỷ lệ Vàng / Bạc</div>
+                            <div className="text-sm font-semibold num-tabular text-[#111827] whitespace-nowrap mt-0.5">
+                                {tech.goldSilverRatio ? `${tech.goldSilverRatio.toFixed(1)}x` : '—'}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-xs text-[#6b7280]">SMA 5 phiên</div>
+                            <div className="text-sm font-semibold num-tabular text-[#111827] whitespace-nowrap mt-0.5">
+                                {formatVal(tech.sma5, currency)}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-xs text-[#6b7280]">SMA 10 phiên</div>
+                            <div className="text-sm font-semibold num-tabular text-[#111827] whitespace-nowrap mt-0.5">
+                                {formatVal(tech.sma10, currency)}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-xs text-[#6b7280]">Vùng hỗ trợ</div>
+                            <div className="text-sm font-semibold num-tabular text-[#047857] whitespace-nowrap mt-0.5">
+                                {formatVal(tech.support, currency)}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-xs text-[#6b7280]">Vùng kháng cự</div>
+                            <div className="text-sm font-semibold num-tabular text-[#dc2626] whitespace-nowrap mt-0.5">
+                                {formatVal(tech.resistance, currency)}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

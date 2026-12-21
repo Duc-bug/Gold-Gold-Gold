@@ -15,7 +15,7 @@ const formatMoney = (value, currency) => {
     if (value == null || Number.isNaN(Number(value))) return '—'
     const num = Number(value)
     if (currency === 'VND') {
-        return `${Math.round(num).toLocaleString('vi-VN')} ₫`
+        return `${Math.round(num).toLocaleString('vi-VN')}₫`
     }
     return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
 }
@@ -95,14 +95,14 @@ const GoldPriceChart = ({
         const row = payload[0].payload
         return (
             <div className="bg-white border border-neutral-300 px-3 py-2.5 text-xs">
-                <p className="text-neutral-500 font-medium mb-1.5 num-mono">{row.fullTime}</p>
+                <p className="text-neutral-500 font-medium mb-1.5 num-tabular">{row.fullTime}</p>
                 {row.buyPrice != null && (
                     <div className="flex items-center justify-between gap-4 py-0.5">
                         <span className="text-neutral-600 flex items-center gap-1.5">
-                            <span className="w-2 h-2 bg-red-700 inline-block"></span>
+                            <span className="w-2 h-2 bg-red-600 inline-block"></span>
                             Mua vào
                         </span>
-                        <span className="font-semibold text-red-700 num-mono">
+                        <span className="font-semibold text-red-600 num-tabular whitespace-nowrap">
                             {formatMoney(row.buyPrice, currency)}
                         </span>
                     </div>
@@ -110,10 +110,10 @@ const GoldPriceChart = ({
                 {row.sellPrice != null && (
                     <div className="flex items-center justify-between gap-4 py-0.5">
                         <span className="text-neutral-600 flex items-center gap-1.5">
-                            <span className={`w-2 h-2 inline-block ${isSilver ? 'bg-sky-700' : 'bg-teal-700'}`}></span>
+                            <span className={`w-2 h-2 inline-block ${isSilver ? 'bg-sky-700' : 'bg-emerald-700'}`}></span>
                             Bán ra
                         </span>
-                        <span className={`font-semibold num-mono ${isSilver ? 'text-sky-700' : 'text-teal-700'}`}>
+                        <span className={`font-semibold num-tabular whitespace-nowrap ${isSilver ? 'text-sky-700' : 'text-emerald-700'}`}>
                             {formatMoney(row.sellPrice, currency)}
                         </span>
                     </div>
@@ -124,7 +124,7 @@ const GoldPriceChart = ({
                             <span className="w-2 h-2 bg-amber-600 inline-block"></span>
                             Dự báo
                         </span>
-                        <span className="font-semibold text-amber-700 num-mono">
+                        <span className="font-semibold text-amber-700 num-tabular whitespace-nowrap">
                             {formatMoney(row.forecastSell, currency)}
                         </span>
                     </div>
@@ -223,15 +223,15 @@ const GoldPriceChart = ({
                             <CartesianGrid stroke="#e5e5df" strokeDasharray="2 2" vertical={false} />
                             <XAxis
                                 dataKey="time"
-                                stroke="#8a909e"
-                                tick={{ fontSize: 11, fontFamily: 'IBM Plex Mono, monospace' }}
+                                stroke="#6b7280"
+                                tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
                                 tickLine={false}
-                                axisLine={{ stroke: '#e2e2dc' }}
+                                axisLine={{ stroke: '#e5e7eb' }}
                                 tickMargin={8}
                             />
                             <YAxis
-                                stroke="#8a909e"
-                                tick={{ fontSize: 11, fontFamily: 'IBM Plex Mono, monospace' }}
+                                stroke="#6b7280"
+                                tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
                                 tickLine={false}
                                 axisLine={false}
                                 domain={['auto', 'auto']}

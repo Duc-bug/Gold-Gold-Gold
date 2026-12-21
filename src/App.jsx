@@ -7,7 +7,7 @@ const formatMoney = (value, currency) => {
     const num = Number(value) || 0
     if (num === 0) return '—'
     if (currency === 'VND') {
-        return `${Math.round(num).toLocaleString('vi-VN')} ₫`
+        return `${Math.round(num).toLocaleString('vi-VN')}₫`
     }
     return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
 }
@@ -40,6 +40,9 @@ function App() {
             return true
         })
     }, [instruments, activeCategory])
+
+    const xauLive = useMemo(() => livePrices.find((p) => p.code === 'XAUUSD'), [livePrices])
+    const xagLive = useMemo(() => livePrices.find((p) => p.code === 'XAGUSD'), [livePrices])
 
     const latest = useMemo(() => {
         if (selectedLivePrice) {
@@ -82,27 +85,56 @@ function App() {
     const spreadPct = latest.sell > 0 ? (spreadValue / latest.sell) * 100 : 0
 
     return (
-        <div className="min-h-screen bg-[#f6f6f3] text-[#121417]">
-            {/* Top Bar tối giản — không Login / Sign Up */}
-            <header className="bg-[#121417] text-white border-b border-neutral-800 sticky top-0 z-40">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 h-13 py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <span className="text-base font-bold tracking-tight text-white">GoldSA</span>
-                        <span className="hidden sm:inline text-xs text-neutral-400 border-l border-neutral-700 pl-3">
-                            Bảng giá Vàng Việt Nam &amp; Kim loại quý Thế giới
+        <div className="min-h-screen bg-[#f5f6f8] text-[#111827]">
+            {/* Light Editorial Header đồng bộ với nền sáng */}
+            <header className="bg-white border-b border-[#e5e7eb] border-t-2 border-t-[#b45309] sticky top-0 z-40">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                        <div className="flex items-center gap-2">
+                            <span className="w-2 h-2 bg-[#b45309] inline-block"></span>
+                            <span className="text-base font-bold tracking-tight text-[#111827]">GoldSA</span>
+                        </div>
+                        <span className="hidden lg:inline text-xs text-[#6b7280] border-l border-[#e5e7eb] pl-4">
+                            Thị trường Vàng &amp; Bạc trực tuyến
                         </span>
+                    </div>
+
+                    {/* Giá tham chiếu nhanh Thế giới trên Header */}
+                    <div className="hidden md:flex items-center gap-5 text-xs">
+                        {xauLive && (
+                            <button
+                                onClick={() => setSelectedCode('XAUUSD')}
+                                className="flex items-center gap-1.5 hover:text-[#b45309] transition-colors"
+                            >
+                                <span className="text-[#6b7280] font-medium">XAU/USD</span>
+                                <span className="font-semibold num-tabular text-[#111827]">
+                                    {formatMoney(xauLive.sell_price, 'USD')}
+                                </span>
+                            </button>
+                        )}
+                        {xagLive && (
+                            <button
+                                onClick={() => setSelectedCode('XAGUSD')}
+                                className="flex items-center gap-1.5 hover:text-[#b45309] transition-colors"
+                            >
+                                <span className="text-[#6b7280] font-medium">XAG/USD</span>
+                                <span className="font-semibold num-tabular text-[#111827]">
+                                    {formatMoney(xagLive.sell_price, 'USD')}
+                                </span>
+                            </button>
+                        )}
                     </div>
 
                     <div className="flex items-center gap-3">
                         {lastUpdate && (
-                            <span className="text-xs text-neutral-400 num-mono hidden sm:inline">
-                                Cập nhật {lastUpdate.toLocaleTimeString('vi-VN')}
+                            <span className="text-xs text-[#6b7280] num-tabular hidden sm:inline">
+                                {lastUpdate.toLocaleTimeString('vi-VN')}
                             </span>
                         )}
                         <button
                             onClick={() => handleManualUpdate(false)}
                             disabled={loading}
-                            className="px-3 py-1.5 text-xs font-medium bg-white text-[#121417] hover:bg-neutral-200 rounded-[3px] transition-colors disabled:opacity-50"
+                            className="desk-btn-primary text-xs"
                         >
                             {loading ? 'Đang tải...' : 'Cập nhật'}
                         </button>
@@ -113,18 +145,18 @@ function App() {
             {/* Main Container */}
             <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
                 {error && (
-                    <div className="p-3 bg-[#fef2f2] border border-[#fecaca] text-xs text-[#b91c1c] rounded-[3px]">
+                    <div className="p-3 bg-[#fef2f2] border border-[#fecaca] text-xs text-[#dc2626] rounded-[4px]">
                         Không thể tải dữ liệu thị trường: {error}
                     </div>
                 )}
 
-                {/* Thanh lọc & chọn nhanh các mã */}
+                {/* Thanh chọn nhanh các mã */}
                 <section className="desk-panel">
-                    <div className="px-4 py-2.5 border-b border-[#e2e2dc] flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#4b5260]">
-                            Thị trường theo dõi
+                    <div className="px-4 py-2.5 border-b border-[#e5e7eb] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#374151]">
+                            Danh mục theo dõi
                         </span>
-                        <div className="inline-flex border border-[#c8c8c0] rounded-[3px] overflow-hidden">
+                        <div className="inline-flex border border-[#d1d5db] rounded-[4px] overflow-hidden">
                             {[
                                 { id: 'all', label: 'Tất cả' },
                                 { id: 'vietnam', label: 'Vàng VN' },
@@ -134,10 +166,10 @@ function App() {
                                 <button
                                     key={tab.id}
                                     onClick={() => setActiveCategory(tab.id)}
-                                    className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+                                    className={`px-3 py-1 text-xs font-medium transition-colors ${
                                         activeCategory === tab.id
-                                            ? 'bg-[#121417] text-white'
-                                            : 'bg-white text-[#4b5260] hover:bg-[#f1f1ed]'
+                                            ? 'bg-[#111827] text-white'
+                                            : 'bg-white text-[#4b5563] hover:bg-[#f3f4f6]'
                                     }`}
                                 >
                                     {tab.label}
@@ -146,7 +178,7 @@ function App() {
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 divide-x divide-y divide-[#e2e2dc]">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 divide-x divide-y divide-[#e5e7eb]">
                         {visibleInstruments.map((inst) => {
                             const p = livePrices.find((item) => item.code === inst.code)
                             const active = selectedCode === inst.code
@@ -156,22 +188,22 @@ function App() {
                                     onClick={() => setSelectedCode(inst.code)}
                                     className={`text-left px-3.5 py-2.5 transition-colors ${
                                         active
-                                            ? 'bg-[#fef9e7] border-l-2 border-l-[#a16207]'
-                                            : 'bg-white hover:bg-[#f9f9f6]'
+                                            ? 'bg-[#fffbeb] shadow-[inset_3px_0_0_#b45309]'
+                                            : 'bg-white hover:bg-[#f9fafb]'
                                     }`}
                                 >
                                     <div className="flex items-center justify-between gap-1 mb-1">
-                                        <span className={`text-xs font-semibold truncate ${active ? 'text-[#92400e]' : 'text-[#121417]'}`}>
+                                        <span className={`text-xs font-semibold truncate ${active ? 'text-[#92400e]' : 'text-[#111827]'}`}>
                                             {inst.shortName}
                                         </span>
-                                        <span className="text-[10px] text-[#7c8391] num-mono">
+                                        <span className="text-[11px] text-[#9ca3af] font-medium">
                                             {inst.currency}
                                         </span>
                                     </div>
-                                    <div className="text-sm font-semibold num-mono text-[#121417]">
+                                    <div className="text-sm font-bold num-tabular text-[#111827] whitespace-nowrap">
                                         {p ? formatMoney(p.sell_price, p.currency) : '—'}
                                     </div>
-                                    <div className="text-[11px] text-[#7c8391] num-mono">
+                                    <div className="text-xs text-[#6b7280] num-tabular whitespace-nowrap mt-0.5">
                                         Mua {p ? formatMoney(p.buy_price, p.currency) : '—'}
                                     </div>
                                 </button>
@@ -183,44 +215,44 @@ function App() {
                 {/* Khu vực chính: Trái (Chỉ số + Biểu đồ) | Phải (Bảng giá tổng hợp) */}
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                     <div className="lg:col-span-8 space-y-5">
-                        {/* Thanh số liệu liền khối — thay thế các card bo tròn pastel */}
-                        <div className="desk-panel grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#e2e2dc]">
+                        {/* Dải số liệu liền khối */}
+                        <div className="desk-panel grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#e5e7eb]">
                             <div className="p-4">
-                                <div className="text-xs text-[#7c8391] mb-1">Giá mua vào</div>
-                                <div className="text-xl font-bold num-mono text-[#b91c1c]">
+                                <div className="text-xs text-[#6b7280] mb-1">Giá mua vào</div>
+                                <div className="text-lg sm:text-xl font-bold num-tabular text-[#dc2626] whitespace-nowrap">
                                     {formatMoney(latest.buy, latest.currency)}
                                 </div>
-                                <div className={`text-xs num-mono mt-1 ${buyChange >= 0 ? 'text-[#0f766e]' : 'text-[#b91c1c]'}`}>
+                                <div className={`text-xs font-medium num-tabular mt-1 ${buyChange >= 0 ? 'text-[#047857]' : 'text-[#dc2626]'}`}>
                                     {buyChange >= 0 ? '+' : ''}{buyChange.toFixed(2)}%
                                 </div>
                             </div>
 
                             <div className="p-4">
-                                <div className="text-xs text-[#7c8391] mb-1">Giá bán ra</div>
-                                <div className="text-xl font-bold num-mono text-[#0f766e]">
+                                <div className="text-xs text-[#6b7280] mb-1">Giá bán ra</div>
+                                <div className="text-lg sm:text-xl font-bold num-tabular text-[#047857] whitespace-nowrap">
                                     {formatMoney(latest.sell, latest.currency)}
                                 </div>
-                                <div className={`text-xs num-mono mt-1 ${sellChange >= 0 ? 'text-[#0f766e]' : 'text-[#b91c1c]'}`}>
+                                <div className={`text-xs font-medium num-tabular mt-1 ${sellChange >= 0 ? 'text-[#047857]' : 'text-[#dc2626]'}`}>
                                     {sellChange >= 0 ? '+' : ''}{sellChange.toFixed(2)}%
                                 </div>
                             </div>
 
                             <div className="p-4">
-                                <div className="text-xs text-[#7c8391] mb-1">Chênh lệch (Spread)</div>
-                                <div className="text-xl font-bold num-mono text-[#121417]">
+                                <div className="text-xs text-[#6b7280] mb-1">Chênh lệch (Spread)</div>
+                                <div className="text-lg sm:text-xl font-bold num-tabular text-[#111827] whitespace-nowrap">
                                     {formatMoney(spreadValue, latest.currency)}
                                 </div>
-                                <div className="text-xs num-mono text-[#7c8391] mt-1">
+                                <div className="text-xs num-tabular text-[#6b7280] mt-1">
                                     {spreadPct.toFixed(2)}% giá bán
                                 </div>
                             </div>
 
                             <div className="p-4">
-                                <div className="text-xs text-[#7c8391] mb-1">Dữ liệu biểu đồ</div>
-                                <div className="text-xl font-bold num-mono text-[#121417]">
+                                <div className="text-xs text-[#6b7280] mb-1">Khung dữ liệu</div>
+                                <div className="text-lg sm:text-xl font-bold num-tabular text-[#111827] whitespace-nowrap">
                                     {historyData.length} phiên
                                 </div>
-                                <div className="text-xs text-[#7c8391] mt-1 truncate">
+                                <div className="text-xs text-[#6b7280] mt-1 truncate">
                                     {selectedInstrument?.shortName}
                                 </div>
                             </div>
@@ -236,24 +268,24 @@ function App() {
                         />
                     </div>
 
-                    {/* Bảng giá tổng hợp bên phải */}
+                    {/* Bảng giá tổng hợp bên phải — whitespace-nowrap tránh rớt chữ ₫ */}
                     <div className="lg:col-span-4 desk-panel">
-                        <div className="px-4 py-3 border-b border-[#e2e2dc] flex items-center justify-between">
-                            <h2 className="text-sm font-semibold text-[#121417]">Bảng giá trực tiếp</h2>
-                            <span className="text-[11px] text-[#7c8391] num-mono">
+                        <div className="px-4 py-3 border-b border-[#e5e7eb] flex items-center justify-between">
+                            <h2 className="text-sm font-semibold text-[#111827]">Bảng giá trực tiếp</h2>
+                            <span className="text-xs text-[#6b7280] num-tabular">
                                 {livePrices.length} mã
                             </span>
                         </div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-xs">
                                 <thead>
-                                    <tr className="border-b border-[#e2e2dc] bg-[#f9f9f6] text-[#7c8391]">
+                                    <tr className="border-b border-[#e5e7eb] bg-[#f9fafb] text-[#6b7280]">
                                         <th className="py-2.5 px-3 text-left font-medium">Loại</th>
-                                        <th className="py-2.5 px-2 text-right font-medium">Mua vào</th>
-                                        <th className="py-2.5 px-3 text-right font-medium">Bán ra</th>
+                                        <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">Mua vào</th>
+                                        <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">Bán ra</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-[#ecece7]">
+                                <tbody className="divide-y divide-[#f3f4f6]">
                                     {livePrices.map((item) => {
                                         const isSelected = selectedCode === item.code
                                         return (
@@ -262,22 +294,22 @@ function App() {
                                                 onClick={() => setSelectedCode(item.code)}
                                                 className={`cursor-pointer transition-colors ${
                                                     isSelected
-                                                        ? 'bg-[#fef9e7]'
-                                                        : 'hover:bg-[#f9f9f6]'
+                                                        ? 'bg-[#fffbeb]'
+                                                        : 'hover:bg-[#f9fafb]'
                                                 }`}
                                             >
                                                 <td className="py-2.5 px-3">
-                                                    <div className={`font-medium ${isSelected ? 'text-[#92400e] font-semibold' : 'text-[#121417]'}`}>
+                                                    <div className={`font-medium leading-tight ${isSelected ? 'text-[#92400e] font-semibold' : 'text-[#111827]'}`}>
                                                         {item.brand}
                                                     </div>
-                                                    <div className="text-[10px] text-[#7c8391] num-mono">
+                                                    <div className="text-[11px] text-[#9ca3af]">
                                                         {item.code}
                                                     </div>
                                                 </td>
-                                                <td className="py-2.5 px-2 text-right num-mono text-[#b91c1c]">
+                                                <td className="py-2.5 px-2 text-right num-tabular text-[#dc2626] whitespace-nowrap">
                                                     {formatMoney(item.buy_price, item.currency)}
                                                 </td>
-                                                <td className="py-2.5 px-3 text-right num-mono font-semibold text-[#0f766e]">
+                                                <td className="py-2.5 px-3 text-right num-tabular font-semibold text-[#047857] whitespace-nowrap">
                                                     {formatMoney(item.sell_price, item.currency)}
                                                 </td>
                                             </tr>
@@ -289,7 +321,7 @@ function App() {
                     </div>
                 </section>
 
-                {/* Bộ phân tích kỹ thuật Local (Free) + Trợ lý AI (Gemini / Groq / Ollama) */}
+                {/* Nhận định & Dự đoán tự động */}
                 <section>
                     <GeminiAnalysis
                         livePrices={livePrices}
