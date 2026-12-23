@@ -1,14 +1,10 @@
-import { createClient } from '@supabase/supabase-js'
+const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '')
+const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim()
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim()
-const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim()
-
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    console.error(`Missing env: SUPABASE_URL=${SUPABASE_URL ? 'OK' : 'EMPTY'}, SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY ? 'OK' : 'EMPTY'}`)
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+    console.error(`Missing env: SUPABASE_URL=${SUPABASE_URL ? 'OK' : 'EMPTY'}, SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_KEY ? 'OK' : 'EMPTY'}`)
     process.exit(1)
 }
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 const INSTRUMENTS = [
     { code: 'SJL1L10', brand: 'SJC 9999', metal_type: 'gold', region: 'vietnam', currency: 'VND' },
@@ -86,13 +82,27 @@ async function main() {
         throw new Error('No market prices fetched from upstream APIs')
     }
 
-    const { error } = await supabase.from('gold_prices').insert(rows)
-    if (error) throw error
+    // Gọi thẳng Supabase PostgREST API (không cần @supabase/supabase-js hay WebSocket)
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/gold_prices`, {
+        method: 'POST',
+        headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${SUPABASE_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal'
+        },
+        body: JSON.stringify(rows)
+    })
 
-    console.log(`✅ Synced ${rows.length} gold & silver price records to Supabase at ${nowIso}`)
+    if (!res.ok) {
+        const errText = await res.text()
+        throw new Error(`Supabase REST HTTP ${res.status}: ${errText}`)
+    }
+
+    console.log(`Synced ${rows.length} gold & silver price records to Supabase at ${nowIso}`)
 }
 
 main().catch((err) => {
-    console.error('❌ Sync failed:', err)
+    console.error('Sync failed:', err.message)
     process.exit(1)
 })

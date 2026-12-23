@@ -2,8 +2,9 @@ name: Sync Gold & Silver Prices (Keep Supabase Active)
 
 on:
   schedule:
-    # Chạy mỗi 6 tiếng: tự lưu lịch sử vàng/bạc + giữ Supabase Free không bị auto-pause
-    - cron: '0 */6 * * *'
+    # Supabase Free tự pause sau 7 ngày không có hoạt động.
+    # Chạy 4 ngày 1 lần lúc 02:00 UTC để luôn giữ Supabase hoạt động & lưu lịch sử giá.
+    - cron: '0 2 */4 * *'
   workflow_dispatch:
 
 jobs:
@@ -13,13 +14,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-
-      - name: Install Supabase client
-        run: npm install --no-save @supabase/supabase-js
+          node-version: '22'
 
       - name: Fetch & save prices to Supabase
         env:

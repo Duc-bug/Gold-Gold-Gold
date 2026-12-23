@@ -164,6 +164,19 @@ export const GoldProvider = ({ children }) => {
     useEffect(() => {
         handleManualUpdate(true)
         fetchUsdVndRate().then(setUsdVndRate)
+
+        // Khi có người mở trang web, gửi 1 truy vấn nhẹ để reset bộ đếm 7 ngày của Supabase
+        if (isSupabaseConfigured) {
+            supabase
+                .from('gold_prices')
+                .select('id')
+                .limit(1)
+                .then(({ error: pingErr }) => {
+                    if (!pingErr) setDbConnected(true)
+                })
+                .catch(() => {})
+        }
+
         const interval = setInterval(() => {
             handleManualUpdate(true)
         }, 60000)
