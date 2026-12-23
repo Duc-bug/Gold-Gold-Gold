@@ -17,6 +17,45 @@ const INSTRUMENTS = [
     { code: 'BT9999NTT', brand: 'Bảo Tín Nhẫn 9999', metal_type: 'gold', region: 'vietnam', currency: 'VND' }
 ]
 
+async function insertWithSchemaFallback(initialRows) {
+    let rows = initialRows
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/gold_prices`, {
+            method: 'POST',
+            headers: {
+                apikey: SUPABASE_KEY,
+                Authorization: `Bearer ${SUPABASE_KEY}`,
+                'Content-Type': 'application/json',
+                Prefer: 'return=minimal'
+            },
+            body: JSON.stringify(rows)
+        })
+
+        if (res.ok) {
+            return rows.length
+        }
+
+        const errText = await res.text()
+        // Nếu Supabase báo PGRST204 (thiếu cột nào đó), tự bỏ cột đó rồi thử lại
+        const missingColMatch = errText.match(/Could not find the '([^']+)' column/i)
+        if (res.status === 400 && missingColMatch) {
+            const missingCol = missingColMatch[1]
+            console.warn(`Column '${missingCol}' not in Supabase table — omitting and retrying...`)
+            rows = rows.map((row) => {
+                const copy = { ...row }
+                delete copy[missingCol]
+                return copy
+            })
+            continue
+        }
+
+        throw new Error(`Supabase REST HTTP ${res.status}: ${errText}`)
+    }
+
+    throw new Error('Exceeded schema fallback retries')
+}
+
 async function main() {
     const nowIso = new Date().toISOString()
     const rows = []
@@ -73,24 +112,8 @@ async function main() {
         throw new Error('No market prices fetched from upstream APIs')
     }
 
-    // Gọi thẳng Supabase PostgREST API (không cần @supabase/supabase-js hay WebSocket)
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/gold_prices`, {
-        method: 'POST',
-        headers: {
-            apikey: SUPABASE_KEY,
-            Authorization: `Bearer ${SUPABASE_KEY}`,
-            'Content-Type': 'application/json',
-            Prefer: 'return=minimal'
-        },
-        body: JSON.stringify(rows)
-    })
-
-    if (!res.ok) {
-        const errText = await res.text()
-        throw new Error(`Supabase REST HTTP ${res.status}: ${errText}`)
-    }
-
-    console.log(`Synced ${rows.length} gold & silver price records to Supabase at ${nowIso}`)
+    const count = await insertWithSchemaFallback(rows)
+    console.log(`Synced ${count} gold & silver price records to Supabase at ${nowIso}`)
 }
 
 main().catch((err) => {
