@@ -53,7 +53,7 @@ export const GoldProvider = ({ children }) => {
             const { data, error: dbErr } = await supabase
                 .from('gold_prices')
                 .select('*')
-                .eq('code', 'XAGUSD')
+                .eq('metal_type', 'silver')
                 .order('updated_at', { ascending: true })
                 .limit(60)
             if (dbErr) throw dbErr

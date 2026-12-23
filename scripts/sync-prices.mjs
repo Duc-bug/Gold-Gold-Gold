@@ -32,12 +32,9 @@ async function main() {
             const p = vnRes.value.prices[inst.code]
             if (!p) continue
             rows.push({
-                code: inst.code,
                 brand: inst.brand,
                 buy_price: Number(p.buy) || 0,
                 sell_price: Number(p.sell) || 0,
-                change_buy: Number(p.change_buy) || 0,
-                change_sell: Number(p.change_sell) || 0,
                 metal_type: inst.metal_type,
                 region: inst.region,
                 currency: p.currency || inst.currency,
@@ -49,12 +46,9 @@ async function main() {
     if (xauRes.status === 'fulfilled' && Number(xauRes.value?.price) > 0) {
         const spot = Number(xauRes.value.price)
         rows.push({
-            code: 'XAUUSD',
             brand: 'Vàng Thế Giới (XAU/USD)',
             buy_price: Number(spot.toFixed(2)),
             sell_price: Number((spot + 0.6).toFixed(2)),
-            change_buy: 0,
-            change_sell: 0,
             metal_type: 'gold',
             region: 'global',
             currency: 'USD',
@@ -65,12 +59,9 @@ async function main() {
     if (xagRes.status === 'fulfilled' && Number(xagRes.value?.price) > 0) {
         const spot = Number(xagRes.value.price)
         rows.push({
-            code: 'XAGUSD',
             brand: 'Bạc Thế Giới (XAG/USD)',
             buy_price: Number(spot.toFixed(3)),
             sell_price: Number((spot + 0.05).toFixed(3)),
-            change_buy: 0,
-            change_sell: 0,
             metal_type: 'silver',
             region: 'global',
             currency: 'USD',
