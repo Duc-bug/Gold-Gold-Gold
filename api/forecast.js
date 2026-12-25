@@ -6,9 +6,59 @@ const SYSTEM_PROMPT =
 const CACHE_TTL_MS = 10 * 60 * 1000 // 10 minutes
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000 // 10 minutes
 const RATE_LIMIT_MAX_REQUESTS = 20
+const MAX_BODY_BYTES = 16384
+const MAX_STR_LEN = 64
+const MAX_LIVE_PRICES = 20
+const MAX_HISTORY_ITEMS = 40
 
 const forecastCache = new Map()
 const rateLimitStore = new Map()
+
+function sanitizeText(value, fallback = '', maxLen = MAX_STR_LEN) {
+    if (value == null) return fallback
+    const cleaned = String(value).replace(/[\r\n\t\u0000-\u001f\u007f]+/g, ' ').trim()
+    return cleaned ? cleaned.slice(0, maxLen) : fallback
+}
+
+function isAllowedOrigin(req) {
+    const rawOrigin = req.headers?.origin || req.headers?.referer
+    if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) {
+        return false
+    }
+    let parsed
+    try {
+        parsed = new URL(rawOrigin)
+    } catch {
+        return false
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return false
+    }
+    const hostname = parsed.hostname.toLowerCase()
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.vercel.app')) {
+        return true
+    }
+    const reqHost = String(req.headers?.host || '').split(':')[0].trim().toLowerCase()
+    return Boolean(reqHost && hostname === reqHost)
+}
+
+function isBodyOversized(req) {
+    const contentLength = Number(req.headers?.['content-length'])
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+        return true
+    }
+    if (typeof req.body === 'string') {
+        return Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES
+    }
+    if (req.body && typeof req.body === 'object') {
+        try {
+            return Buffer.byteLength(JSON.stringify(req.body), 'utf8') > MAX_BODY_BYTES
+        } catch {
+            return true
+        }
+    }
+    return false
+}
 
 function getClientIp(req) {
     const forwarded = req.headers?.['x-forwarded-for']
@@ -82,7 +132,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
 function buildForecastPrompt({ livePrices = [], selectedInstrument = {}, historyData = [], tech = {} }) {
     const currency = selectedInstrument?.currency || 'VND'
     const marketSummary = livePrices
-        .slice(0, 30)
+        .slice(0, MAX_LIVE_PRICES)
         .map((p) => `- ${p.brand} (${p.code}): Mua ${p.buy_price} / Bán ${p.sell_price} ${p.currency}`)
         .join('\n')
 
@@ -243,12 +293,65 @@ function validatePayload(body) {
     return null
 }
 
+function sanitizePayload(body) {
+    const safeNum = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback)
+    const safeOptNum = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
+
+    const selectedInstrument = {
+        code: sanitizeText(body.selectedInstrument.code),
+        brand: sanitizeText(body.selectedInstrument.brand, 'SJC 9999'),
+        currency: sanitizeText(body.selectedInstrument.currency, 'VND', 12),
+        sell_price: safeOptNum(body.selectedInstrument.sell_price)
+    }
+
+    const livePrices = body.livePrices.slice(0, MAX_LIVE_PRICES).map((p) => ({
+        code: sanitizeText(p?.code),
+        brand: sanitizeText(p?.brand),
+        buy_price: safeNum(p?.buy_price),
+        sell_price: safeNum(p?.sell_price),
+        currency: sanitizeText(p?.currency, 'VND', 12)
+    }))
+
+    const historyData = (body.historyData || []).slice(-MAX_HISTORY_ITEMS).map((h) => ({
+        dateLabel: sanitizeText(h?.dateLabel),
+        updated_at: sanitizeText(h?.updated_at),
+        buy_price: safeNum(h?.buy_price),
+        sell_price: safeNum(h?.sell_price),
+        currency: sanitizeText(h?.currency, selectedInstrument.currency, 12)
+    }))
+
+    const rawTech = body.tech || {}
+    const tech = {
+        signal: sanitizeText(rawTech.signal, 'Trung tính'),
+        rsi: safeOptNum(rawTech.rsi),
+        rsiPeriod: Math.max(1, Math.min(100, Math.round(safeNum(rawTech.rsiPeriod, 14)))),
+        sma5: safeOptNum(rawTech.sma5),
+        sma10: safeOptNum(rawTech.sma10),
+        support: safeOptNum(rawTech.support),
+        resistance: safeOptNum(rawTech.resistance),
+        spreadPct: safeNum(rawTech.spreadPct),
+        forecastTarget: safeOptNum(rawTech.forecastTarget),
+        forecastDeltaPct: safeNum(rawTech.forecastDeltaPct),
+        goldSilverRatio: safeOptNum(rawTech.goldSilverRatio)
+    }
+
+    return { livePrices, selectedInstrument, historyData, tech }
+}
+
 export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
 
     if (req.method !== 'POST') {
         res.setHeader('Allow', 'POST')
         return res.status(405).json({ error: 'Method Not Allowed' })
+    }
+
+    if (!isAllowedOrigin(req)) {
+        return res.status(403).json({ error: 'Forbidden origin' })
+    }
+
+    if (isBodyOversized(req)) {
+        return res.status(413).json({ error: 'Payload Too Large' })
     }
 
     const ip = getClientIp(req)
@@ -264,7 +367,7 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: validationError })
     }
 
-    const { livePrices, selectedInstrument, historyData = [], tech } = body
+    const { livePrices, selectedInstrument, historyData, tech } = sanitizePayload(body)
     const code = String(selectedInstrument.code || selectedInstrument.brand).trim().toUpperCase()
     const matchedLive = livePrices.find(
         (p) => (selectedInstrument.code && p?.code === selectedInstrument.code) || p?.brand === selectedInstrument.brand

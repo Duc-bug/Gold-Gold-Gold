@@ -156,7 +156,11 @@ function App() {
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                         <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 bg-[#b45309] inline-block"></span>
+                            <img
+                                src="/logo-192.png"
+                                alt="GoldSA"
+                                className="w-7 h-7 rounded-[4px] object-cover"
+                            />
                             <span className="text-base font-bold tracking-tight text-[#111827]">GoldSA</span>
                         </div>
                         <span className="hidden lg:inline text-xs text-[#6b7280] border-l border-[#e5e7eb] pl-4">

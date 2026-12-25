@@ -210,6 +210,11 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0, e
         e.target.value = ''
         if (!file) return
 
+        if (file.size > 512 * 1024) {
+            showStatus('File JSON vượt quá giới hạn 512KB. Vui lòng chọn file nhỏ hơn.', 'error')
+            return
+        }
+
         const reader = new FileReader()
         reader.onload = () => {
             try {
@@ -219,14 +224,15 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0, e
                     showStatus('File JSON không đúng định dạng danh mục GoldSA.', 'error')
                     return
                 }
-                const valid = rawList.map(normalizeHolding).filter(Boolean)
+                const valid = rawList.slice(0, 500).map(normalizeHolding).filter(Boolean)
                 if (valid.length === 0) {
                     showStatus('Không tìm thấy khoản hợp lệ trong file JSON.', 'error')
                     return
                 }
                 saveHoldings(valid)
                 resetForm()
-                showStatus(`Đã nhập thành công ${valid.length} khoản từ file JSON.`, 'success')
+                const truncatedNote = rawList.length > 500 ? ' (giới hạn tối đa 500 dòng)' : ''
+                showStatus(`Đã nhập thành công ${valid.length} khoản từ file JSON${truncatedNote}.`, 'success')
             } catch {
                 showStatus('Không thể đọc file JSON. Vui lòng kiểm tra lại.', 'error')
             }

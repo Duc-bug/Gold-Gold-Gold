@@ -160,7 +160,9 @@ const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [],
                         </p>
                     ) : forecastText ? (
                         <div className="prose prose-sm max-w-none text-[#1f2937] leading-relaxed [&_ul]:space-y-2 [&_ul]:pl-4 [&_p]:mb-2 [&_strong]:text-[#111827]">
-                            <ReactMarkdown>{forecastText}</ReactMarkdown>
+                            <ReactMarkdown disallowedElements={['a', 'img']} unwrapDisallowed>
+                                {forecastText}
+                            </ReactMarkdown>
                         </div>
                     ) : (
                         <p className="text-sm text-[#6b7280]">
