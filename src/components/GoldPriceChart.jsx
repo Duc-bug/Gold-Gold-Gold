@@ -7,6 +7,7 @@ import {
     ResponsiveContainer,
     Area,
     Line,
+    ReferenceLine,
     ComposedChart
 } from 'recharts'
 import { calculateTrend } from '../utils/forecast'
@@ -396,6 +397,32 @@ const GoldPriceChart = ({
     }
 
     const sellStroke = isSilver ? '#0369a1' : '#047857'
+
+    const latestRealSell = useMemo(() => {
+        for (let i = chartData.length - 1; i >= 0; i--) {
+            if (!chartData[i].isPrediction && Number.isFinite(chartData[i].sellPrice)) {
+                return chartData[i].sellPrice
+            }
+        }
+        return null
+    }, [chartData])
+
+    const renderForecastDot = (props) => {
+        const { cx, cy, payload, index } = props
+        if (!payload?.isPrediction || !Number.isFinite(cx) || !Number.isFinite(cy)) return null
+        return (
+            <circle
+                key={`fc-dot-${index}`}
+                cx={cx}
+                cy={cy}
+                r={2.5}
+                fill="#b45309"
+                stroke="#ffffff"
+                strokeWidth={1}
+            />
+        )
+    }
+
     const maxIdx = Math.max(1, chartData.length - 1)
     const leftPct = (clampedZoom.startIndex / maxIdx) * 100
     const rightPct = (clampedZoom.endIndex / maxIdx) * 100
@@ -457,22 +484,20 @@ const GoldPriceChart = ({
 
                     {/* Dropdown So sánh thương hiệu Vàng VN */}
                     {currency === 'VND' && hasHistoryApi && comparableInstruments.length > 0 && (
-                        <div className="inline-flex items-center gap-1.5">
-                            <label htmlFor="chart-compare-select" className="text-xs text-[#6b7280] whitespace-nowrap">
-                                So sánh:
-                            </label>
+                        <div className="inline-flex items-center gap-1">
                             <select
                                 id="chart-compare-select"
+                                aria-label="So sánh thương hiệu"
                                 value={compareCode}
                                 onChange={(e) => setCompareCode(e.target.value)}
                                 className={`px-2 py-1 text-xs rounded-[4px] border bg-white focus:outline-none focus:border-[#111827] ${
                                     compareCode
                                         ? 'border-[#93c5fd] bg-[#eff6ff] text-[#1d4ed8] font-medium'
-                                        : 'border-[#d1d5db] text-[#374151]'
+                                        : 'border-[#d1d5db] text-[#4b5563]'
                                 }`}
-                                title="Chọn thương hiệu Vàng VN thứ hai để so sánh giá bán ra"
+                                title="So sánh với thương hiệu Vàng VN khác"
                             >
-                                <option value="">Không so sánh</option>
+                                <option value="">So sánh...</option>
                                 {comparableInstruments.map((item) => (
                                     <option key={item.code} value={item.code}>
                                         {item.brand}
@@ -536,36 +561,37 @@ const GoldPriceChart = ({
             </div>
 
             {/* Chart Area */}
-            <div className="p-4">
+            <div className="p-3.5">
                 {loading ? (
-                    <div className="flex items-center justify-center h-[380px]">
+                    <div className="flex items-center justify-center h-[360px]">
                         <p className="text-xs text-[#6b7280]">Đang tải dữ liệu lịch sử...</p>
                     </div>
                 ) : visibleData.length === 0 ? (
-                    <div className="flex items-center justify-center h-[380px]">
+                    <div className="flex items-center justify-center h-[360px]">
                         <p className="text-xs text-[#6b7280]">
-                            Chưa có dữ liệu lịch sử cho mã này. Bấm "Cập nhật" để ghi nhận điểm giá mới.
+                            Chưa có dữ liệu lịch sử.
                         </p>
                     </div>
                 ) : (
                     <>
-                        <ResponsiveContainer width="100%" height={360}>
-                            <ComposedChart data={visibleData} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
+                        <ResponsiveContainer width="100%" height={355}>
+                            <ComposedChart data={visibleData} margin={{ top: 6, right: 12, left: 0, bottom: 2 }}>
                                 <defs>
                                     <linearGradient id="fillSellFlat" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stopColor={sellStroke} stopOpacity={0.12} />
+                                        <stop offset="0%" stopColor={sellStroke} stopOpacity={0.18} />
+                                        <stop offset="65%" stopColor={sellStroke} stopOpacity={0.04} />
                                         <stop offset="100%" stopColor={sellStroke} stopOpacity={0} />
                                     </linearGradient>
                                 </defs>
 
-                                <CartesianGrid stroke="#e5e7eb" strokeDasharray="2 2" vertical={false} />
+                                <CartesianGrid stroke="#f1f5f9" strokeDasharray="2 2" vertical={false} />
                                 <XAxis
                                     dataKey="time"
                                     stroke="#6b7280"
                                     tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
                                     tickLine={false}
                                     axisLine={{ stroke: '#e5e7eb' }}
-                                    tickMargin={8}
+                                    tickMargin={6}
                                 />
                                 <YAxis
                                     stroke="#6b7280"
@@ -573,10 +599,22 @@ const GoldPriceChart = ({
                                     tickLine={false}
                                     axisLine={false}
                                     domain={yDomain}
-                                    width={74}
+                                    width={72}
                                     tickFormatter={(v) => formatAxisTick(v, currency, visibleSpan)}
                                 />
-                                <Tooltip content={<CustomTooltip />} />
+                                <Tooltip
+                                    content={<CustomTooltip />}
+                                    cursor={{ stroke: '#9ca3af', strokeWidth: 1, strokeDasharray: '3 3' }}
+                                />
+
+                                {showSell && Number.isFinite(latestRealSell) && (
+                                    <ReferenceLine
+                                        y={latestRealSell}
+                                        stroke={sellStroke}
+                                        strokeOpacity={0.35}
+                                        strokeDasharray="3 3"
+                                    />
+                                )}
 
                                 {showSell && (
                                     <Area
@@ -586,8 +624,8 @@ const GoldPriceChart = ({
                                         stroke={sellStroke}
                                         strokeWidth={2}
                                         fill="url(#fillSellFlat)"
-                                        dot={{ r: 2.5, strokeWidth: 0, fill: sellStroke }}
-                                        activeDot={{ r: 4 }}
+                                        dot={false}
+                                        activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff', fill: sellStroke }}
                                         isAnimationActive={false}
                                         connectNulls
                                     />
@@ -598,9 +636,9 @@ const GoldPriceChart = ({
                                         type="monotone"
                                         dataKey="buyPrice"
                                         stroke="#dc2626"
-                                        strokeWidth={1.75}
-                                        dot={{ r: 2, strokeWidth: 0, fill: '#dc2626' }}
-                                        activeDot={{ r: 4 }}
+                                        strokeWidth={1.6}
+                                        dot={false}
+                                        activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff', fill: '#dc2626' }}
                                         isAnimationActive={false}
                                         connectNulls
                                     />
@@ -612,8 +650,8 @@ const GoldPriceChart = ({
                                         dataKey="compareSell"
                                         stroke="#2563eb"
                                         strokeWidth={1.75}
-                                        dot={{ r: 2, strokeWidth: 0, fill: '#2563eb' }}
-                                        activeDot={{ r: 4 }}
+                                        dot={false}
+                                        activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff', fill: '#2563eb' }}
                                         isAnimationActive={false}
                                         connectNulls
                                     />
@@ -624,9 +662,10 @@ const GoldPriceChart = ({
                                         type="monotone"
                                         dataKey="forecastSell"
                                         stroke="#b45309"
-                                        strokeWidth={2}
-                                        strokeDasharray="5 4"
-                                        dot={{ r: 3, fill: '#b45309', strokeWidth: 0 }}
+                                        strokeWidth={1.85}
+                                        strokeDasharray="4 3"
+                                        dot={renderForecastDot}
+                                        activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff', fill: '#b45309' }}
                                         isAnimationActive={false}
                                         connectNulls
                                     />
@@ -636,10 +675,10 @@ const GoldPriceChart = ({
 
                         {/* Thanh kéo chọn vùng phóng to/thu nhỏ phẳng, không lỗi SVG NaN */}
                         {chartData.length > 4 && (
-                            <div className="mt-2 pt-1 pl-[74px] pr-4 select-none">
+                            <div className="mt-1.5 pl-[72px] pr-3 select-none">
                                 <div
                                     ref={trackRef}
-                                    className="relative h-6 bg-[#f9fafb] border border-[#e5e7eb] rounded-[3px] overflow-hidden touch-none"
+                                    className="relative h-5 bg-[#f9fafb] border border-[#e5e7eb] rounded-[3px] overflow-hidden touch-none"
                                 >
                                     <div
                                         onPointerDown={(e) => startDrag('pan', e)}
@@ -655,13 +694,13 @@ const GoldPriceChart = ({
                                             type="button"
                                             aria-label="Điểm bắt đầu vùng phóng to"
                                             onPointerDown={(e) => startDrag('left', e)}
-                                            className="absolute left-0 top-0 bottom-0 w-2.5 bg-[#9ca3af] hover:bg-[#4b5563] cursor-ew-resize"
+                                            className="absolute left-0 top-0 bottom-0 w-2 bg-[#9ca3af] hover:bg-[#4b5563] cursor-ew-resize"
                                         />
                                         <button
                                             type="button"
                                             aria-label="Điểm kết thúc vùng phóng to"
                                             onPointerDown={(e) => startDrag('right', e)}
-                                            className="absolute right-0 top-0 bottom-0 w-2.5 bg-[#9ca3af] hover:bg-[#4b5563] cursor-ew-resize"
+                                            className="absolute right-0 top-0 bottom-0 w-2 bg-[#9ca3af] hover:bg-[#4b5563] cursor-ew-resize"
                                         />
                                     </div>
                                 </div>
@@ -669,12 +708,6 @@ const GoldPriceChart = ({
                         )}
                     </>
                 )}
-
-                <p className="mt-2 text-[11px] text-[#6b7280]">
-                    {hasHistoryApi
-                        ? 'Mẹo: Kéo thanh phía dưới biểu đồ hoặc bấm +/- để phóng to từng đoạn; bấm nút Mua/Bán để tách riêng từng đường.'
-                        : 'Giá bạc thế giới (XAG/USD) cập nhật trực tiếp mỗi phút; lịch sử dài ngày được lưu dần qua cron Supabase.'}
-                </p>
             </div>
         </div>
     )

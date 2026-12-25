@@ -265,7 +265,14 @@ export default async function handler(req, res) {
     }
 
     const { livePrices, selectedInstrument, historyData = [], tech } = body
-    const cacheKey = String(selectedInstrument.code || selectedInstrument.brand).trim().toUpperCase()
+    const code = String(selectedInstrument.code || selectedInstrument.brand).trim().toUpperCase()
+    const matchedLive = livePrices.find(
+        (p) => (selectedInstrument.code && p?.code === selectedInstrument.code) || p?.brand === selectedInstrument.brand
+    )
+    const currentSell = Number(matchedLive?.sell_price ?? selectedInstrument.sell_price ?? 0)
+    const lastHist = historyData.length > 0 ? historyData[historyData.length - 1] : null
+    const lastDate = String(lastHist?.dateLabel || lastHist?.updated_at || '').trim()
+    const cacheKey = `${code}:${Number.isFinite(currentSell) ? Math.round(currentSell) : 0}:${lastDate}:${tech?.signal || ''}`
 
     const cached = getCachedForecast(cacheKey)
     if (cached) {

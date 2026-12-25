@@ -48,7 +48,7 @@ const getInitialNotifPermission = () => {
     return Notification.permission
 }
 
-const BrowserPriceAlert = ({ livePrices = [], instruments = [] }) => {
+const BrowserPriceAlert = ({ livePrices = [], instruments = [], embedded = false }) => {
     const [alerts, setAlerts] = useState(readAlerts)
     const [code, setCode] = useState('SJL1L10')
     const [condition, setCondition] = useState('gte') // 'gte' (>=) | 'lte' (<=)
@@ -195,31 +195,29 @@ const BrowserPriceAlert = ({ livePrices = [], instruments = [] }) => {
     const activeCount = alerts.filter((a) => !a.triggered).length
 
     return (
-        <div className="desk-panel">
-            <div className="px-5 py-3.5 border-b border-[#e5e7eb] flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-sm font-semibold text-[#111827]">
-                        Cảnh báo giá tự động
-                    </h2>
-                    <p className="text-xs text-[#6b7280]">
-                        Lưu trên trình duyệt (không cần đăng nhập) · Tự kiểm tra theo giá bán ra mỗi lần cập nhật
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 text-xs">
+        <div className={embedded ? '' : 'desk-panel'}>
+            <div className={embedded ? 'px-5 pt-4 pb-1 flex flex-wrap items-center justify-between gap-2' : 'px-5 py-3 border-b border-[#e5e7eb] flex flex-wrap items-center justify-between gap-2'}>
+                <div className="flex items-center gap-3 text-xs">
+                    {!embedded && (
+                        <h2 className="text-sm font-semibold text-[#111827]">
+                            Cảnh báo giá
+                        </h2>
+                    )}
                     {alerts.length > 0 && (
                         <span className="text-[#6b7280] num-tabular">
-                            {activeCount} đang theo dõi / {alerts.length} tổng
+                            {activeCount} đang theo dõi / {alerts.length}
                         </span>
                     )}
+                </div>
 
+                <div className="flex items-center gap-2 text-xs">
                     {notifPermission === 'granted' ? (
                         <span className="px-2 py-1 text-[11px] font-medium text-[#047857] bg-[#ecfdf5] border border-[#a7f3d0] rounded-[3px]">
-                            Thông báo trình duyệt: Đã bật
+                            Thông báo: Bật
                         </span>
                     ) : notifPermission === 'denied' ? (
                         <span className="px-2 py-1 text-[11px] font-medium text-[#6b7280] bg-[#f9fafb] border border-[#e5e7eb] rounded-[3px]">
-                            Thông báo bị chặn
+                            Thông báo: Đang chặn
                         </span>
                     ) : notifPermission === 'default' ? (
                         <button
@@ -227,17 +225,17 @@ const BrowserPriceAlert = ({ livePrices = [], instruments = [] }) => {
                             onClick={handleRequestNotification}
                             className="desk-btn text-xs py-1 px-2.5"
                         >
-                            Bật thông báo trình duyệt
+                            Bật thông báo
                         </button>
                     ) : null}
                 </div>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 pt-3.5 space-y-4">
                 {/* Form tạo cảnh báo */}
                 <form onSubmit={handleCreateAlert} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                     <div className="sm:col-span-4">
-                        <label className="block text-xs text-[#4b5563] mb-1">Loại vàng / bạc</label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Loại</label>
                         <select
                             value={code}
                             onChange={(e) => setCode(e.target.value)}
@@ -259,21 +257,19 @@ const BrowserPriceAlert = ({ livePrices = [], instruments = [] }) => {
                     </div>
 
                     <div className="sm:col-span-3">
-                        <label className="block text-xs text-[#4b5563] mb-1">Điều kiện (Giá bán ra)</label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Điều kiện</label>
                         <select
                             value={condition}
                             onChange={(e) => setCondition(e.target.value)}
                             className="w-full px-3 py-2 text-xs bg-white border border-[#d1d5db] rounded-[4px] focus:outline-none focus:border-[#111827]"
                         >
-                            <option value="gte">Lớn hơn hoặc bằng (&gt;=)</option>
-                            <option value="lte">Nhỏ hơn hoặc bằng (&lt;=)</option>
+                            <option value="gte">Giá bán &gt;=</option>
+                            <option value="lte">Giá bán &lt;=</option>
                         </select>
                     </div>
 
                     <div className="sm:col-span-3">
-                        <label className="block text-xs text-[#4b5563] mb-1 truncate">
-                            {isUsd ? 'Mốc giá mục tiêu (USD)' : 'Mốc giá mục tiêu (tr hoặc ₫)'}
-                        </label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Mức giá</label>
                         <input
                             type="number"
                             step="any"

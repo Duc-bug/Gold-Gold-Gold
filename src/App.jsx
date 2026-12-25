@@ -36,6 +36,7 @@ function App() {
     } = useGold()
 
     const [activeCategory, setActiveCategory] = useState('all')
+    const [activeToolTab, setActiveToolTab] = useState('portfolio')
     const [localCustomUsdVnd, setLocalCustomUsdVnd] = useState(null)
     const [editingRate, setEditingRate] = useState(false)
     const [rateInput, setRateInput] = useState('')
@@ -414,25 +415,25 @@ function App() {
                 {/* Quy đổi Vàng & Bạc Thế Giới & Chênh lệch SJC */}
                 {worldConvertedVnd > 0 && (
                     <section className="desk-panel grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#e5e7eb]">
-                        <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">Vàng TG quy đổi (chưa thuế/phí)</div>
+                        <div className="p-3.5">
+                            <div className="text-xs text-[#6b7280] mb-1">Vàng TG quy đổi</div>
                             <div className="text-base font-bold num-tabular text-[#111827] whitespace-nowrap">
                                 {formatMoney(worldConvertedVnd, 'VND')}
                             </div>
                             <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
-                                {formatMoney(xauLive.sell_price, 'USD')}/oz × 1.20565
+                                {formatMoney(xauLive.sell_price, 'USD')}/oz
                             </div>
                         </div>
 
-                        <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">Chênh lệch SJC 9999 vs TG</div>
+                        <div className="p-3.5">
+                            <div className="text-xs text-[#6b7280] mb-1">SJC 9999 vs TG</div>
                             {sjcLive ? (
                                 <>
                                     <div className={`text-base font-bold num-tabular whitespace-nowrap ${sjcWorldGap.diff >= 0 ? 'text-[#b45309]' : 'text-[#047857]'}`}>
                                         {sjcWorldGap.diff >= 0 ? '+' : ''}{formatMoney(sjcWorldGap.diff, 'VND')}
                                     </div>
                                     <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
-                                        {sjcWorldGap.diff >= 0 ? 'Cao hơn' : 'Thấp hơn'} {Math.abs(sjcWorldGap.pct).toFixed(2)}% · Bán {formatMoney(sjcLive.sell_price, 'VND')}
+                                        {sjcWorldGap.diff >= 0 ? '+' : ''}{sjcWorldGap.pct.toFixed(2)}%
                                     </div>
                                 </>
                             ) : (
@@ -440,15 +441,15 @@ function App() {
                             )}
                         </div>
 
-                        <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">Chênh lệch SJC Nhẫn vs TG</div>
+                        <div className="p-3.5">
+                            <div className="text-xs text-[#6b7280] mb-1">SJC Nhẫn vs TG</div>
                             {sjcNhanLive ? (
                                 <>
                                     <div className={`text-base font-bold num-tabular whitespace-nowrap ${sjcNhanWorldGap.diff >= 0 ? 'text-[#b45309]' : 'text-[#047857]'}`}>
                                         {sjcNhanWorldGap.diff >= 0 ? '+' : ''}{formatMoney(sjcNhanWorldGap.diff, 'VND')}
                                     </div>
                                     <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
-                                        {sjcNhanWorldGap.diff >= 0 ? 'Cao hơn' : 'Thấp hơn'} {Math.abs(sjcNhanWorldGap.pct).toFixed(2)}% · Bán {formatMoney(sjcNhanLive.sell_price, 'VND')}
+                                        {sjcNhanWorldGap.diff >= 0 ? '+' : ''}{sjcNhanWorldGap.pct.toFixed(2)}%
                                     </div>
                                 </>
                             ) : (
@@ -456,15 +457,15 @@ function App() {
                             )}
                         </div>
 
-                        <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">Bạc TG quy đổi (XAG/USD)</div>
+                        <div className="p-3.5">
+                            <div className="text-xs text-[#6b7280] mb-1">Bạc TG quy đổi</div>
                             {silverConverted.perLuong > 0 ? (
                                 <>
                                     <div className="text-base font-bold num-tabular text-[#0369a1] whitespace-nowrap">
                                         {formatMoney(silverConverted.perLuong, 'VND')}<span className="text-xs font-normal text-[#6b7280]">/lượng</span>
                                     </div>
                                     <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5 whitespace-nowrap">
-                                        {formatMoney(silverConverted.perKg, 'VND')}/kg · {formatMoney(xagLive.sell_price, 'USD')}/oz
+                                        {(silverConverted.perKg / 1000000).toFixed(1)}Tr/kg
                                     </div>
                                 </>
                             ) : (
@@ -472,7 +473,7 @@ function App() {
                             )}
                         </div>
 
-                        <div className="p-4">
+                        <div className="p-3.5">
                             <div className="flex items-center justify-between gap-2 mb-1">
                                 <span className="text-xs text-[#6b7280]">Tỷ giá USD/VND</span>
                                 {!editingRate && (
@@ -528,30 +529,59 @@ function App() {
                                     <div className="text-base font-bold num-tabular text-[#111827] whitespace-nowrap">
                                         {Math.round(effectiveUsdVnd).toLocaleString('vi-VN')}₫
                                     </div>
-                                    <div className="text-[11px] text-[#6b7280] mt-0.5">
-                                        {activeCustomRate ? 'Tỷ giá tùy chỉnh' : 'Cập nhật tự động'}
-                                    </div>
+                                    {activeCustomRate && (
+                                        <div className="text-[11px] text-[#b45309] mt-0.5">
+                                            Tùy chỉnh
+                                        </div>
+                                    )}
                                 </>
                             )}
                         </div>
                     </section>
                 )}
 
-                {/* Máy tính Lãi / Lỗ danh mục cá nhân */}
-                <section>
-                    <ProfitCalculator
-                        livePrices={livePrices}
-                        instruments={instruments}
-                        usdVndRate={effectiveUsdVnd}
-                    />
-                </section>
+                {/* Công cụ cá nhân: Danh mục Lãi/Lỗ & Cảnh báo giá (1 khung tab gọn) */}
+                <section className="desk-panel">
+                    <div className="px-5 border-b border-[#e5e7eb] flex items-center gap-6">
+                        <button
+                            type="button"
+                            onClick={() => setActiveToolTab('portfolio')}
+                            className={`py-3 text-xs font-semibold border-b-2 -mb-px transition-colors whitespace-nowrap ${
+                                activeToolTab === 'portfolio'
+                                    ? 'border-[#111827] text-[#111827]'
+                                    : 'border-transparent text-[#6b7280] hover:text-[#111827]'
+                            }`}
+                        >
+                            Danh mục Lãi/Lỗ
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveToolTab('alerts')}
+                            className={`py-3 text-xs font-semibold border-b-2 -mb-px transition-colors whitespace-nowrap ${
+                                activeToolTab === 'alerts'
+                                    ? 'border-[#111827] text-[#111827]'
+                                    : 'border-transparent text-[#6b7280] hover:text-[#111827]'
+                            }`}
+                        >
+                            Cảnh báo giá
+                        </button>
+                    </div>
 
-                {/* Cảnh báo giá tự động trên trình duyệt */}
-                <section>
-                    <BrowserPriceAlert
-                        livePrices={livePrices}
-                        instruments={instruments}
-                    />
+                    <div className={activeToolTab === 'portfolio' ? '' : 'hidden'}>
+                        <ProfitCalculator
+                            livePrices={livePrices}
+                            instruments={instruments}
+                            usdVndRate={effectiveUsdVnd}
+                            embedded
+                        />
+                    </div>
+                    <div className={activeToolTab === 'alerts' ? '' : 'hidden'}>
+                        <BrowserPriceAlert
+                            livePrices={livePrices}
+                            instruments={instruments}
+                            embedded
+                        />
+                    </div>
                 </section>
             </main>
         </div>

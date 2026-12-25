@@ -67,7 +67,7 @@ const toBaseQty = (qty, unit, currency) => {
     return unit === 'chi' ? qty / 10 : qty
 }
 
-const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 }) => {
+const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0, embedded = false }) => {
     const [holdings, setHoldings] = useState(readHoldings)
     const [code, setCode] = useState('SJL1L10')
     const [quantity, setQuantity] = useState('1')
@@ -296,21 +296,17 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
     }, [rows])
 
     return (
-        <div className="desk-panel">
-            <div className="px-5 py-3.5 border-b border-[#e5e7eb] flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-sm font-semibold text-[#111827]">
-                        Tính Lãi / Lỗ &amp; Sổ tích sản cá nhân
-                    </h2>
-                    <p className="text-xs text-[#6b7280]">
-                        Lưu trực tiếp trên trình duyệt · Tính thanh khoản theo giá mua vào thực tế · Tự động gộp giá vốn DCA &amp; điểm hòa vốn
-                    </p>
-                </div>
-
+        <div className={embedded ? '' : 'desk-panel'}>
+            <div className={embedded ? 'px-5 pt-4 pb-1 flex flex-wrap items-center justify-between gap-2' : 'px-5 py-3 border-b border-[#e5e7eb] flex flex-wrap items-center justify-between gap-2'}>
                 <div className="flex flex-wrap items-center gap-3 text-xs">
+                    {!embedded && (
+                        <h2 className="text-sm font-semibold text-[#111827] mr-2">
+                            Danh mục Lãi/Lỗ
+                        </h2>
+                    )}
                     {totals.vnd.count > 0 && (
                         <div>
-                            <span className="text-[#6b7280]">Tổng VND: </span>
+                            <span className="text-[#6b7280]">VND: </span>
                             <span className={`font-bold num-tabular ${totals.vnd.totalPnl >= 0 ? 'text-[#047857]' : 'text-[#dc2626]'}`}>
                                 {totals.vnd.totalPnl >= 0 ? '+' : ''}{formatMoney(totals.vnd.totalPnl, 'VND')} ({totals.vnd.totalPct >= 0 ? '+' : ''}{totals.vnd.totalPct.toFixed(2)}%)
                             </span>
@@ -318,7 +314,7 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                     )}
                     {totals.usd.count > 0 && (
                         <div>
-                            <span className="text-[#6b7280]">Tổng USD: </span>
+                            <span className="text-[#6b7280]">USD: </span>
                             <span className={`font-bold num-tabular ${totals.usd.totalPnl >= 0 ? 'text-[#047857]' : 'text-[#dc2626]'}`}>
                                 {totals.usd.totalPnl >= 0 ? '+' : ''}{formatMoney(totals.usd.totalPnl, 'USD')} ({totals.usd.totalPct >= 0 ? '+' : ''}{totals.usd.totalPct.toFixed(2)}%)
                             </span>
@@ -329,36 +325,34 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                             )}
                         </div>
                     )}
+                </div>
 
-                    <div className="inline-flex items-center gap-1.5">
-                        <button
-                            type="button"
-                            onClick={handleExportJson}
-                            className="desk-btn text-xs py-1 px-2.5"
-                            title="Xuất sao lưu danh mục dạng JSON"
-                        >
-                            Xuất JSON
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="desk-btn text-xs py-1 px-2.5"
-                            title="Khôi phục danh mục từ file JSON"
-                        >
-                            Nhập JSON
-                        </button>
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept=".json,application/json"
-                            onChange={handleImportJson}
-                            className="hidden"
-                        />
-                    </div>
+                <div className="inline-flex items-center gap-1.5">
+                    <button
+                        type="button"
+                        onClick={handleExportJson}
+                        className="desk-btn text-xs py-1 px-2.5"
+                    >
+                        Xuất JSON
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="desk-btn text-xs py-1 px-2.5"
+                    >
+                        Nhập JSON
+                    </button>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleImportJson}
+                        className="hidden"
+                    />
                 </div>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 pt-3.5 space-y-4">
                 {statusMsg && (
                     <div
                         className={`px-3 py-2 text-xs rounded-[4px] border ${
@@ -374,7 +368,7 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                 {/* Form nhập / sửa khoản đầu tư */}
                 <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                     <div className="sm:col-span-3">
-                        <label className="block text-xs text-[#4b5563] mb-1">Loại vàng / bạc</label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Loại</label>
                         <select
                             value={code}
                             onChange={(e) => handleCodeChange(e.target.value)}
@@ -396,7 +390,7 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                     </div>
 
                     <div className="sm:col-span-2">
-                        <label className="block text-xs text-[#4b5563] mb-1">Số lượng</label>
+                        <label className="block text-xs text-[#6b7280] mb-1">SL</label>
                         <input
                             type="number"
                             step="any"
@@ -410,7 +404,7 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                     </div>
 
                     <div className="sm:col-span-2">
-                        <label className="block text-xs text-[#4b5563] mb-1">Đơn vị</label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Đơn vị</label>
                         <select
                             value={unit}
                             onChange={(e) => setUnit(e.target.value)}
@@ -432,9 +426,7 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                     </div>
 
                     <div className="sm:col-span-2">
-                        <label className="block text-xs text-[#4b5563] mb-1 truncate">
-                            {isUsdSelected ? 'Giá mua / oz (USD)' : 'Giá mua / lượng (tr hoặc ₫)'}
-                        </label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Giá mua</label>
                         <input
                             type="number"
                             step="any"
@@ -448,7 +440,7 @@ const ProfitCalculator = ({ livePrices = [], instruments = [], usdVndRate = 0 })
                     </div>
 
                     <div className="sm:col-span-2">
-                        <label className="block text-xs text-[#4b5563] mb-1">Ngày mua (tùy chọn)</label>
+                        <label className="block text-xs text-[#6b7280] mb-1">Ngày</label>
                         <input
                             type="date"
                             value={purchaseDate}
