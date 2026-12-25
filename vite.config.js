@@ -8,10 +8,11 @@ export default defineConfig({
     chunkSizeWarningLimit: 1000, // Tăng giới hạn cảnh báo lên 1000kB (tùy chọn)
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
-          utils: ['date-fns', '@supabase/supabase-js']
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('recharts') || id.includes('d3-')) return 'charts'
+          if (id.includes('@supabase')) return 'utils'
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\') || id.includes('scheduler')) return 'vendor'
         }
       }
     }

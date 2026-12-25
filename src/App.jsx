@@ -3,6 +3,7 @@ import { useGold } from './context/GoldContext'
 import GoldPriceChart from './components/GoldPriceChart'
 import GeminiAnalysis from './components/GeminiAnalysis'
 import ProfitCalculator from './components/ProfitCalculator'
+import BrowserPriceAlert from './components/BrowserPriceAlert'
 
 const formatMoney = (value, currency) => {
     const num = Number(value) || 0
@@ -27,12 +28,21 @@ function App() {
         historyLoading,
         lastUpdate,
         usdVndRate,
+        customUsdVnd,
+        setCustomUsdVnd,
         loading,
         error,
         handleManualUpdate
     } = useGold()
 
     const [activeCategory, setActiveCategory] = useState('all')
+    const [localCustomUsdVnd, setLocalCustomUsdVnd] = useState(null)
+    const [editingRate, setEditingRate] = useState(false)
+    const [rateInput, setRateInput] = useState('')
+
+    const activeCustomRate = typeof setCustomUsdVnd === 'function' ? customUsdVnd : localCustomUsdVnd
+    const applyCustomRate = typeof setCustomUsdVnd === 'function' ? setCustomUsdVnd : setLocalCustomUsdVnd
+    const effectiveUsdVnd = activeCustomRate && Number(activeCustomRate) > 0 ? Number(activeCustomRate) : usdVndRate
 
     const visibleInstruments = useMemo(() => {
         return instruments.filter((inst) => {
@@ -46,12 +56,24 @@ function App() {
     const xauLive = useMemo(() => livePrices.find((p) => p.code === 'XAUUSD'), [livePrices])
     const xagLive = useMemo(() => livePrices.find((p) => p.code === 'XAGUSD'), [livePrices])
     const sjcLive = useMemo(() => livePrices.find((p) => p.code === 'SJL1L10'), [livePrices])
+    const sjcNhanLive = useMemo(() => livePrices.find((p) => p.code === 'SJ9999'), [livePrices])
+
+    // Highlight Giá mua cao nhất / Giá bán tốt nhất cho các thương hiệu Vàng VN
+    const { bestVnBuyPrice, bestVnSellPrice } = useMemo(() => {
+        const vnGold = livePrices.filter((p) => p.region === 'vietnam' && p.metal_type === 'gold')
+        const buys = vnGold.map((p) => Number(p.buy_price)).filter((v) => v > 0)
+        const sells = vnGold.map((p) => Number(p.sell_price)).filter((v) => v > 0)
+        return {
+            bestVnBuyPrice: buys.length > 1 ? Math.max(...buys) : null,
+            bestVnSellPrice: sells.length > 1 ? Math.min(...sells) : null
+        }
+    }, [livePrices])
 
     // Quy đổi Vàng Thế Giới sang VND/lượng (1 lượng = 37.5g = 1.20565 troy oz, chưa thuế/phí)
     const worldConvertedVnd = useMemo(() => {
-        if (!xauLive || !usdVndRate) return 0
-        return Number(xauLive.sell_price) * 1.20565 * usdVndRate
-    }, [xauLive, usdVndRate])
+        if (!xauLive || !effectiveUsdVnd) return 0
+        return Number(xauLive.sell_price) * 1.20565 * effectiveUsdVnd
+    }, [xauLive, effectiveUsdVnd])
 
     const sjcWorldGap = useMemo(() => {
         if (!sjcLive || !worldConvertedVnd) return { diff: 0, pct: 0 }
@@ -59,6 +81,32 @@ function App() {
         const pct = (diff / worldConvertedVnd) * 100
         return { diff, pct }
     }, [sjcLive, worldConvertedVnd])
+
+    const sjcNhanWorldGap = useMemo(() => {
+        if (!sjcNhanLive || !worldConvertedVnd) return { diff: 0, pct: 0 }
+        const diff = Number(sjcNhanLive.sell_price) - worldConvertedVnd
+        const pct = (diff / worldConvertedVnd) * 100
+        return { diff, pct }
+    }, [sjcNhanLive, worldConvertedVnd])
+
+    // Quy đổi Bạc Thế Giới (XAG/USD) sang VND/lượng & VND/kg (1 kg = 32.1507466 troy oz)
+    const silverConverted = useMemo(() => {
+        if (!xagLive || !effectiveUsdVnd) return { perLuong: 0, perKg: 0 }
+        const spot = Number(xagLive.sell_price) || 0
+        return {
+            perLuong: spot * 1.20565 * effectiveUsdVnd,
+            perKg: spot * 32.1507466 * effectiveUsdVnd
+        }
+    }, [xagLive, effectiveUsdVnd])
+
+    const handleSaveCustomRate = (e) => {
+        e.preventDefault()
+        const parsed = parseFloat(rateInput)
+        if (Number.isFinite(parsed) && parsed > 10000 && parsed < 100000) {
+            applyCustomRate(Math.round(parsed))
+            setEditingRate(false)
+        }
+    }
 
     const latest = useMemo(() => {
         if (selectedLivePrice) {
@@ -172,25 +220,27 @@ function App() {
                         <span className="text-xs font-semibold text-[#374151]">
                             Danh mục theo dõi
                         </span>
-                        <div className="inline-flex border border-[#d1d5db] rounded-[4px] overflow-hidden">
-                            {[
-                                { id: 'all', label: 'Tất cả' },
-                                { id: 'vietnam', label: 'Vàng VN' },
-                                { id: 'global', label: 'Vàng thế giới' },
-                                { id: 'silver', label: 'Bạc thế giới' }
-                            ].map((tab) => (
-                                <button
-                                    key={tab.id}
-                                    onClick={() => setActiveCategory(tab.id)}
-                                    className={`px-3 py-1 text-xs font-medium transition-colors ${
-                                        activeCategory === tab.id
-                                            ? 'bg-[#111827] text-white'
-                                            : 'bg-white text-[#4b5563] hover:bg-[#f3f4f6]'
-                                    }`}
-                                >
-                                    {tab.label}
-                                </button>
-                            ))}
+                        <div className="max-w-full overflow-x-auto">
+                            <div className="inline-flex border border-[#d1d5db] rounded-[4px] overflow-hidden">
+                                {[
+                                    { id: 'all', label: 'Tất cả' },
+                                    { id: 'vietnam', label: 'Vàng VN' },
+                                    { id: 'global', label: 'Vàng thế giới' },
+                                    { id: 'silver', label: 'Bạc thế giới' }
+                                ].map((tab) => (
+                                    <button
+                                        key={tab.id}
+                                        onClick={() => setActiveCategory(tab.id)}
+                                        className={`px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                                            activeCategory === tab.id
+                                                ? 'bg-[#111827] text-white'
+                                                : 'bg-white text-[#4b5563] hover:bg-[#f3f4f6]'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                     </div>
 
@@ -278,6 +328,7 @@ function App() {
                         <GoldPriceChart
                             data={historyData}
                             instrument={selectedInstrument}
+                            instruments={instruments}
                             selectedDays={selectedDays}
                             onDaysChange={setSelectedDays}
                             loading={historyLoading}
@@ -304,6 +355,9 @@ function App() {
                                 <tbody className="divide-y divide-[#f3f4f6]">
                                     {livePrices.map((item) => {
                                         const isSelected = selectedCode === item.code
+                                        const isVnGold = item.region === 'vietnam' && item.metal_type === 'gold'
+                                        const isBestBuy = isVnGold && bestVnBuyPrice != null && Number(item.buy_price) === bestVnBuyPrice
+                                        const isBestSell = isVnGold && bestVnSellPrice != null && Number(item.sell_price) === bestVnSellPrice
                                         return (
                                             <tr
                                                 key={item.code}
@@ -322,11 +376,21 @@ function App() {
                                                         {item.code}
                                                     </div>
                                                 </td>
-                                                <td className="py-2.5 px-2 text-right num-tabular text-[#dc2626] whitespace-nowrap">
-                                                    {formatMoney(item.buy_price, item.currency)}
+                                                <td className="py-2.5 px-2 text-right num-tabular text-[#dc2626] whitespace-nowrap align-top">
+                                                    <div>{formatMoney(item.buy_price, item.currency)}</div>
+                                                    {isBestBuy && (
+                                                        <div className="text-[10px] font-medium text-[#b45309] leading-tight mt-0.5">
+                                                            Mua cao nhất
+                                                        </div>
+                                                    )}
                                                 </td>
-                                                <td className="py-2.5 px-3 text-right num-tabular font-semibold text-[#047857] whitespace-nowrap">
-                                                    {formatMoney(item.sell_price, item.currency)}
+                                                <td className="py-2.5 px-3 text-right num-tabular font-semibold text-[#047857] whitespace-nowrap align-top">
+                                                    <div>{formatMoney(item.sell_price, item.currency)}</div>
+                                                    {isBestSell && (
+                                                        <div className="text-[10px] font-medium text-[#047857] leading-tight mt-0.5">
+                                                            Bán tốt nhất
+                                                        </div>
+                                                    )}
                                                 </td>
                                             </tr>
                                         )
@@ -343,54 +407,151 @@ function App() {
                         livePrices={livePrices}
                         selectedInstrument={selectedInstrument}
                         historyData={historyData}
+                        historyLoading={historyLoading}
                     />
                 </section>
 
-                {/* Quy đổi Vàng Thế Giới & Chênh lệch SJC */}
-                {worldConvertedVnd > 0 && sjcLive && (
-                    <section className="desk-panel grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#e5e7eb]">
+                {/* Quy đổi Vàng & Bạc Thế Giới & Chênh lệch SJC */}
+                {worldConvertedVnd > 0 && (
+                    <section className="desk-panel grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#e5e7eb]">
                         <div className="p-4">
                             <div className="text-xs text-[#6b7280] mb-1">Vàng TG quy đổi (chưa thuế/phí)</div>
-                            <div className="text-base sm:text-lg font-bold num-tabular text-[#111827] whitespace-nowrap">
+                            <div className="text-base font-bold num-tabular text-[#111827] whitespace-nowrap">
                                 {formatMoney(worldConvertedVnd, 'VND')}
                             </div>
                             <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
                                 {formatMoney(xauLive.sell_price, 'USD')}/oz × 1.20565
                             </div>
                         </div>
+
                         <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">SJC 9999 bán ra</div>
-                            <div className="text-base sm:text-lg font-bold num-tabular text-[#047857] whitespace-nowrap">
-                                {formatMoney(sjcLive.sell_price, 'VND')}
-                            </div>
-                            <div className="text-[11px] text-[#6b7280] mt-0.5">
-                                Giá niêm yết trong nước
-                            </div>
+                            <div className="text-xs text-[#6b7280] mb-1">Chênh lệch SJC 9999 vs TG</div>
+                            {sjcLive ? (
+                                <>
+                                    <div className={`text-base font-bold num-tabular whitespace-nowrap ${sjcWorldGap.diff >= 0 ? 'text-[#b45309]' : 'text-[#047857]'}`}>
+                                        {sjcWorldGap.diff >= 0 ? '+' : ''}{formatMoney(sjcWorldGap.diff, 'VND')}
+                                    </div>
+                                    <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
+                                        {sjcWorldGap.diff >= 0 ? 'Cao hơn' : 'Thấp hơn'} {Math.abs(sjcWorldGap.pct).toFixed(2)}% · Bán {formatMoney(sjcLive.sell_price, 'VND')}
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="text-sm text-[#9ca3af]">—</div>
+                            )}
                         </div>
+
                         <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">Chênh lệch SJC vs Thế giới</div>
-                            <div className={`text-base sm:text-lg font-bold num-tabular whitespace-nowrap ${sjcWorldGap.diff >= 0 ? 'text-[#b45309]' : 'text-[#047857]'}`}>
-                                {sjcWorldGap.diff >= 0 ? '+' : ''}{formatMoney(sjcWorldGap.diff, 'VND')}
-                            </div>
-                            <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
-                                {sjcWorldGap.diff >= 0 ? 'Cao hơn' : 'Thấp hơn'} {Math.abs(sjcWorldGap.pct).toFixed(2)}%
-                            </div>
+                            <div className="text-xs text-[#6b7280] mb-1">Chênh lệch SJC Nhẫn vs TG</div>
+                            {sjcNhanLive ? (
+                                <>
+                                    <div className={`text-base font-bold num-tabular whitespace-nowrap ${sjcNhanWorldGap.diff >= 0 ? 'text-[#b45309]' : 'text-[#047857]'}`}>
+                                        {sjcNhanWorldGap.diff >= 0 ? '+' : ''}{formatMoney(sjcNhanWorldGap.diff, 'VND')}
+                                    </div>
+                                    <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5">
+                                        {sjcNhanWorldGap.diff >= 0 ? 'Cao hơn' : 'Thấp hơn'} {Math.abs(sjcNhanWorldGap.pct).toFixed(2)}% · Bán {formatMoney(sjcNhanLive.sell_price, 'VND')}
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="text-sm text-[#9ca3af]">—</div>
+                            )}
                         </div>
+
                         <div className="p-4">
-                            <div className="text-xs text-[#6b7280] mb-1">Tỷ giá tham chiếu USD/VND</div>
-                            <div className="text-base sm:text-lg font-bold num-tabular text-[#111827] whitespace-nowrap">
-                                {Math.round(usdVndRate).toLocaleString('vi-VN')}₫
+                            <div className="text-xs text-[#6b7280] mb-1">Bạc TG quy đổi (XAG/USD)</div>
+                            {silverConverted.perLuong > 0 ? (
+                                <>
+                                    <div className="text-base font-bold num-tabular text-[#0369a1] whitespace-nowrap">
+                                        {formatMoney(silverConverted.perLuong, 'VND')}<span className="text-xs font-normal text-[#6b7280]">/lượng</span>
+                                    </div>
+                                    <div className="text-[11px] text-[#6b7280] num-tabular mt-0.5 whitespace-nowrap">
+                                        {formatMoney(silverConverted.perKg, 'VND')}/kg · {formatMoney(xagLive.sell_price, 'USD')}/oz
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="text-sm text-[#9ca3af]">—</div>
+                            )}
+                        </div>
+
+                        <div className="p-4">
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                                <span className="text-xs text-[#6b7280]">Tỷ giá USD/VND</span>
+                                {!editingRate && (
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setRateInput(String(Math.round(effectiveUsdVnd)))
+                                                setEditingRate(true)
+                                            }}
+                                            className="text-[11px] text-[#4b5563] hover:text-[#111827] underline"
+                                        >
+                                            Sửa
+                                        </button>
+                                        {activeCustomRate && (
+                                            <button
+                                                type="button"
+                                                onClick={() => applyCustomRate(null)}
+                                                className="text-[11px] text-[#b45309] hover:text-[#92400e] underline"
+                                            >
+                                                Mặc định
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
-                            <div className="text-[11px] text-[#6b7280] mt-0.5">
-                                Cập nhật tự động
-                            </div>
+
+                            {editingRate ? (
+                                <form onSubmit={handleSaveCustomRate} className="flex items-center gap-1.5 mt-1">
+                                    <input
+                                        type="number"
+                                        step="1"
+                                        min="10000"
+                                        max="100000"
+                                        value={rateInput}
+                                        onChange={(e) => setRateInput(e.target.value)}
+                                        className="w-24 px-2 py-1 text-xs num-tabular bg-white border border-[#d1d5db] rounded-[3px] focus:outline-none focus:border-[#111827]"
+                                        autoFocus
+                                    />
+                                    <button type="submit" className="px-2 py-1 text-[11px] font-medium bg-[#111827] text-white rounded-[3px]">
+                                        Lưu
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingRate(false)}
+                                        className="px-1.5 py-1 text-[11px] text-[#6b7280] hover:text-[#111827]"
+                                    >
+                                        Hủy
+                                    </button>
+                                </form>
+                            ) : (
+                                <>
+                                    <div className="text-base font-bold num-tabular text-[#111827] whitespace-nowrap">
+                                        {Math.round(effectiveUsdVnd).toLocaleString('vi-VN')}₫
+                                    </div>
+                                    <div className="text-[11px] text-[#6b7280] mt-0.5">
+                                        {activeCustomRate ? 'Tỷ giá tùy chỉnh' : 'Cập nhật tự động'}
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </section>
                 )}
 
                 {/* Máy tính Lãi / Lỗ danh mục cá nhân */}
                 <section>
-                    <ProfitCalculator livePrices={livePrices} instruments={instruments} />
+                    <ProfitCalculator
+                        livePrices={livePrices}
+                        instruments={instruments}
+                        usdVndRate={effectiveUsdVnd}
+                    />
+                </section>
+
+                {/* Cảnh báo giá tự động trên trình duyệt */}
+                <section>
+                    <BrowserPriceAlert
+                        livePrices={livePrices}
+                        instruments={instruments}
+                    />
                 </section>
             </main>
         </div>

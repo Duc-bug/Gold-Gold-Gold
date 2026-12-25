@@ -10,52 +10,98 @@ const formatVal = (value, currency) => {
     return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
 }
 
-const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [] }) => {
+const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [], historyLoading = false }) => {
     const [forecastText, setForecastText] = useState('')
     const [activeProvider, setActiveProvider] = useState('')
     const [loading, setLoading] = useState(false)
 
     const cacheRef = useRef({})
+    const requestIdRef = useRef(0)
     const currency = selectedInstrument?.currency || 'VND'
 
+    const selectedLivePrice = useMemo(
+        () => livePrices.find((p) => p.code === selectedInstrument?.code) || null,
+        [livePrices, selectedInstrument?.code]
+    )
+
+    // Chặn race condition: chỉ dùng historyData khi không còn loading và đúng mã đang chọn
+    const isHistoryReady = !historyLoading && (
+        historyData.length === 0 ||
+        !historyData[0]?.code ||
+        historyData[0].code === selectedInstrument?.code
+    )
+
+    const safeHistoryData = useMemo(
+        () => (isHistoryReady ? historyData : []),
+        [isHistoryReady, historyData]
+    )
+
     const tech = useMemo(
-        () => runLocalTechnicalAnalysis({ livePrices, selectedInstrument, historyData }),
-        [livePrices, selectedInstrument, historyData]
+        () => runLocalTechnicalAnalysis({ livePrices, selectedInstrument, historyData: safeHistoryData }),
+        [livePrices, selectedInstrument, safeHistoryData]
     )
 
     const executeAutoForecast = async (forceRefresh = false) => {
-        if (!selectedInstrument || livePrices.length === 0) return
+        if (!selectedInstrument || livePrices.length === 0 || !isHistoryReady) return
 
-        const cacheKey = `${selectedInstrument.code}_${historyData.length}`
+        const liveBuy = Number(selectedLivePrice?.buy_price) || 0
+        const liveSell = Number(selectedLivePrice?.sell_price) || 0
+        const lastStamp = safeHistoryData.length > 0
+            ? (safeHistoryData[safeHistoryData.length - 1]?.dateLabel || safeHistoryData[safeHistoryData.length - 1]?.updated_at || '')
+            : ''
+        const cacheKey = `${selectedInstrument.code}_${safeHistoryData.length}_${liveBuy}_${liveSell}_${lastStamp}`
+
         if (!forceRefresh && cacheRef.current[cacheKey]) {
+            requestIdRef.current += 1
             const cached = cacheRef.current[cacheKey]
             setForecastText(cached.text)
             setActiveProvider(cached.provider)
+            setLoading(false)
             return
         }
 
+        const currentReqId = ++requestIdRef.current
         setLoading(true)
         try {
             const result = await runAutoForecast({
                 livePrices,
                 selectedInstrument,
-                historyData,
+                historyData: safeHistoryData,
                 tech
             })
+            if (currentReqId !== requestIdRef.current) return
             cacheRef.current[cacheKey] = result
             setForecastText(result.text)
             setActiveProvider(result.provider)
         } finally {
-            setLoading(false)
+            if (currentReqId === requestIdRef.current) {
+                setLoading(false)
+            }
         }
     }
 
     useEffect(() => {
-        if (livePrices.length > 0 && selectedInstrument) {
-            executeAutoForecast(false)
+        if (!selectedInstrument || livePrices.length === 0) return
+
+        if (!isHistoryReady) {
+            // Hủy mọi request đang chạy của mã cũ và xóa nhận định cũ tránh hiển thị nhầm
+            requestIdRef.current += 1
+            setForecastText('')
+            setActiveProvider('')
+            setLoading(true)
+            return
         }
+
+        executeAutoForecast(false)
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedInstrument?.code, historyData.length, livePrices.length])
+    }, [
+        selectedInstrument?.code,
+        isHistoryReady,
+        safeHistoryData.length,
+        selectedLivePrice?.buy_price,
+        selectedLivePrice?.sell_price,
+        livePrices.length
+    ])
 
     const signalStyle =
         tech.signalTone === 'up'
@@ -128,7 +174,7 @@ const GeminiAnalysis = ({ livePrices = [], selectedInstrument, historyData = [] 
                     {/* Thanh RSI trực quan */}
                     <div>
                         <div className="flex items-center justify-between text-xs mb-1.5">
-                            <span className="font-medium text-[#4b5563]">Chỉ số RSI (14)</span>
+                            <span className="font-medium text-[#4b5563]">Chỉ số RSI ({tech.rsiPeriod || 14})</span>
                             <span className="num-tabular font-semibold text-[#111827]">
                                 {rsiValue !== null ? `${rsiValue.toFixed(1)} · ${rsiLabel}` : '—'}
                             </span>

@@ -20,20 +20,33 @@ export function runLocalTechnicalAnalysis({ livePrices = [], selectedInstrument,
     const sma5 = sells.length >= 5 ? avg(sells.slice(-5)) : avg(sells)
     const sma10 = sells.length >= 10 ? avg(sells.slice(-10)) : avg(sells)
 
-    // RSI (tối đa 14 phiên gần nhất)
+    // RSI theo công thức Wilder smoothing (tối đa 14 phiên)
     let rsi = null
+    let rsiPeriod = null
     if (sells.length >= 4) {
         const period = Math.min(14, sells.length - 1)
-        const slice = sells.slice(-(period + 1))
-        let gains = 0
-        let losses = 0
-        for (let i = 1; i < slice.length; i++) {
-            const diff = slice[i] - slice[i - 1]
-            if (diff > 0) gains += diff
-            else losses += Math.abs(diff)
+        rsiPeriod = period
+
+        // Trung bình khởi tạo cho `period` biến động đầu tiên
+        let avgGain = 0
+        let avgLoss = 0
+        for (let i = 0; i < period; i++) {
+            const diff = sells[i + 1] - sells[i]
+            if (diff > 0) avgGain += diff
+            else avgLoss += Math.abs(diff)
         }
-        const avgGain = gains / period
-        const avgLoss = losses / period
+        avgGain /= period
+        avgLoss /= period
+
+        // Wilder smoothing cho các phiên tiếp theo
+        for (let i = period; i < sells.length - 1; i++) {
+            const diff = sells[i + 1] - sells[i]
+            const gain = diff > 0 ? diff : 0
+            const loss = diff < 0 ? Math.abs(diff) : 0
+            avgGain = (avgGain * (period - 1) + gain) / period
+            avgLoss = (avgLoss * (period - 1) + loss) / period
+        }
+
         if (avgLoss === 0) {
             rsi = avgGain === 0 ? 50 : 100
         } else {
@@ -61,12 +74,14 @@ export function runLocalTechnicalAnalysis({ livePrices = [], selectedInstrument,
 
     // Chấm điểm tín hiệu kỹ thuật tổng hợp
     let score = 0
-    if (sma5 > sma10 * 1.001) score += 1
-    else if (sma5 < sma10 * 0.999) score -= 1
+    if (sells.length >= 6) {
+        if (sma5 > sma10 * 1.001) score += 1
+        else if (sma5 < sma10 * 0.999) score -= 1
+    }
 
     if (rsi !== null) {
-        if (rsi < 35) score += 1
-        else if (rsi > 70) score -= 1
+        if (rsi <= 30) score += 1
+        else if (rsi >= 70) score -= 1
     }
 
     if (forecastDeltaPct > 0.3) score += 1
@@ -82,12 +97,12 @@ export function runLocalTechnicalAnalysis({ livePrices = [], selectedInstrument,
         signalTone = 'down'
     }
 
-    // Nhận định tóm tắt bằng tiếng Việt
+    // Nhận định tóm tắt bằng tiếng Việt (nhất quán với ngưỡng chấm điểm)
     const insights = []
-    if (sells.length >= 5) {
-        if (sma5 > sma10) {
+    if (sells.length >= 6) {
+        if (sma5 > sma10 * 1.001) {
             insights.push('Đường trung bình ngắn hạn (SMA5) đang nằm trên SMA10, cho thấy động lượng giá đang giữ nhịp tích cực.')
-        } else if (sma5 < sma10) {
+        } else if (sma5 < sma10 * 0.999) {
             insights.push('SMA5 nằm dưới SMA10, lực tăng đang chững lại và có dấu hiệu điều chỉnh ngắn hạn.')
         } else {
             insights.push('SMA5 và SMA10 đi ngang sát nhau, thị trường đang trong pha tích lũy hẹp.')
@@ -97,12 +112,13 @@ export function runLocalTechnicalAnalysis({ livePrices = [], selectedInstrument,
     }
 
     if (rsi !== null) {
+        const rsiLabel = `RSI(${rsiPeriod})`
         if (rsi >= 70) {
-            insights.push(`Chỉ báo RSI đạt ${rsi.toFixed(1)} (vùng quá mua), cần thận trọng rủi ro chốt lời ngắn hạn.`)
+            insights.push(`Chỉ báo ${rsiLabel} đạt ${rsi.toFixed(1)} (vùng quá mua), cần thận trọng rủi ro chốt lời ngắn hạn.`)
         } else if (rsi <= 30) {
-            insights.push(`Chỉ báo RSI ở mức ${rsi.toFixed(1)} (vùng quá bán), có khả năng xuất hiện nhịp hồi kỹ thuật.`)
+            insights.push(`Chỉ báo ${rsiLabel} ở mức ${rsi.toFixed(1)} (vùng quá bán), có khả năng xuất hiện nhịp hồi kỹ thuật.`)
         } else {
-            insights.push(`Chỉ báo RSI ở mức ${rsi.toFixed(1)} (vùng cân bằng), chưa có tín hiệu quá mua hay quá bán.`)
+            insights.push(`Chỉ báo ${rsiLabel} ở mức ${rsi.toFixed(1)} (vùng cân bằng), chưa có tín hiệu quá mua hay quá bán.`)
         }
     }
 
@@ -126,6 +142,7 @@ export function runLocalTechnicalAnalysis({ livePrices = [], selectedInstrument,
         sma5,
         sma10,
         rsi,
+        rsiPeriod,
         support,
         resistance,
         spread,

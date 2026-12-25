@@ -161,15 +161,16 @@ alter table public.user_portfolio enable row level security;
 alter table public.user_watchlist enable row level security;
 alter table public.user_preferences enable row level security;
 
--- gold_prices: ai cũng đọc được; user đăng nhập hoặc service_role được ghi
+-- gold_prices: ai cũng đọc được; chỉ service_role được ghi (tránh client tự bơm giá giả)
 drop policy if exists "Public read gold_prices" on public.gold_prices;
 create policy "Public read gold_prices"
     on public.gold_prices for select using (true);
 
 drop policy if exists "Authenticated insert gold_prices" on public.gold_prices;
-create policy "Authenticated insert gold_prices"
+drop policy if exists "Service role insert gold_prices" on public.gold_prices;
+create policy "Service role insert gold_prices"
     on public.gold_prices for insert
-    with check (auth.role() in ('authenticated', 'service_role'));
+    with check (auth.role() = 'service_role');
 
 -- user_profiles
 drop policy if exists "Users read own profile" on public.user_profiles;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
     XAxis,
     YAxis,
@@ -7,10 +7,10 @@ import {
     ResponsiveContainer,
     Area,
     Line,
-    Brush,
     ComposedChart
 } from 'recharts'
 import { calculateTrend } from '../utils/forecast'
+import { fetchInstrumentHistory } from '../api/realGoldPrices'
 
 const formatMoney = (value, currency) => {
     if (value == null || Number.isNaN(Number(value))) return '—'
@@ -21,19 +21,37 @@ const formatMoney = (value, currency) => {
     return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: num < 100 ? 3 : 2 })}`
 }
 
-const formatAxisTick = (value, currency) => {
+const formatAxisTick = (value, currency, visibleSpan = Infinity) => {
     const num = Number(value)
+    if (!Number.isFinite(num)) return ''
     if (currency === 'VND') {
-        if (num >= 1000000) return `${(num / 1000000).toFixed(1)}Tr`
+        if (num >= 1000000) {
+            const decimals = visibleSpan < 2000000 ? 2 : 1
+            return `${(num / 1000000).toFixed(decimals)}Tr`
+        }
         return num.toLocaleString('vi-VN')
     }
     if (num >= 1000) return `$${num.toLocaleString('en-US', { maximumFractionDigits: 1 })}`
     return `$${num.toFixed(2)}`
 }
 
+const formatUtcMonthDay = (timestampMs) => {
+    const d = new Date(timestampMs)
+    if (Number.isNaN(d.getTime())) return ''
+    return `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+}
+
+const parseUtcDateLabel = (dateLabel) => {
+    if (typeof dateLabel !== 'string') return null
+    const match = dateLabel.match(/^(\d{4})-(\d{2})-(\d{2})/)
+    if (!match) return null
+    return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
+
 const GoldPriceChart = ({
     data = [],
     instrument,
+    instruments = [],
     selectedDays = 14,
     onDaysChange,
     loading = false
@@ -41,11 +59,80 @@ const GoldPriceChart = ({
     const [showBuy, setShowBuy] = useState(true)
     const [showSell, setShowSell] = useState(true)
     const [showForecast, setShowForecast] = useState(true)
+    const [compareCode, setCompareCode] = useState('')
+    const [compareData, setCompareData] = useState([])
+    const [compareLoading, setCompareLoading] = useState(false)
     const [zoomRange, setZoomRange] = useState({ startIndex: 0, endIndex: 0 })
+
+    const trackRef = useRef(null)
+    const dragStateRef = useRef(null)
 
     const currency = instrument?.currency || 'VND'
     const isSilver = instrument?.metal_type === 'silver'
     const hasHistoryApi = Boolean(instrument?.hasVangTodayHistory)
+
+    const comparableInstruments = useMemo(
+        () =>
+            instruments.filter(
+                (i) =>
+                    i.region === 'vietnam' &&
+                    i.currency === 'VND' &&
+                    i.hasVangTodayHistory &&
+                    i.code !== instrument?.code
+            ),
+        [instruments, instrument?.code]
+    )
+
+    const compareInstrument = useMemo(
+        () => instruments.find((i) => i.code === compareCode) || null,
+        [instruments, compareCode]
+    )
+
+    // Tự động xóa so sánh khi chuyển sang mã không phải VND hoặc trùng mã chính
+    useEffect(() => {
+        if (currency !== 'VND' || !hasHistoryApi || (compareCode && compareCode === instrument?.code)) {
+            setCompareCode('')
+            setCompareData([])
+        }
+    }, [currency, hasHistoryApi, instrument?.code, compareCode])
+
+    // Tải lịch sử cho mã so sánh khớp khung ngày
+    useEffect(() => {
+        if (!compareCode || currency !== 'VND' || !hasHistoryApi) {
+            setCompareData([])
+            setCompareLoading(false)
+            return
+        }
+
+        let cancelled = false
+        setCompareLoading(true)
+        fetchInstrumentHistory(compareCode, selectedDays)
+            .then((items) => {
+                if (!cancelled) setCompareData(Array.isArray(items) ? items : [])
+            })
+            .catch(() => {
+                if (!cancelled) setCompareData([])
+            })
+            .finally(() => {
+                if (!cancelled) setCompareLoading(false)
+            })
+
+        return () => {
+            cancelled = true
+        }
+    }, [compareCode, selectedDays, currency, hasHistoryApi])
+
+    const compareByDate = useMemo(() => {
+        const map = new Map()
+        for (const item of compareData) {
+            if (!item?.dateLabel) continue
+            const sellNum = Number(item.sell_price)
+            if (Number.isFinite(sellNum) && sellNum > 0) {
+                map.set(item.dateLabel, sellNum)
+            }
+        }
+        return map
+    }, [compareData])
 
     const chartData = useMemo(() => {
         if (!data || data.length === 0) return []
@@ -55,11 +142,15 @@ const GoldPriceChart = ({
             const timeLabel = item.dateLabel
                 ? item.dateLabel.slice(5)
                 : d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+            const buyNum = Number(item.buy_price)
+            const sellNum = Number(item.sell_price)
+            const compareSell = compareCode && item.dateLabel ? (compareByDate.get(item.dateLabel) ?? null) : null
             return {
                 time: timeLabel,
                 fullTime: item.dateLabel || d.toLocaleString('vi-VN'),
-                buyPrice: Number(item.buy_price) || null,
-                sellPrice: Number(item.sell_price) || null,
+                buyPrice: Number.isFinite(buyNum) && buyNum > 0 ? buyNum : null,
+                sellPrice: Number.isFinite(sellNum) && sellNum > 0 ? sellNum : null,
+                compareSell: Number.isFinite(compareSell) && compareSell > 0 ? compareSell : null,
                 forecastSell: null,
                 isPrediction: false
             }
@@ -72,30 +163,41 @@ const GoldPriceChart = ({
         const predictions = calculateTrend(data, 'sell_price')
         if (predictions.length === 0) return basePoints
 
+        const lastRaw = data[data.length - 1]
         const lastReal = basePoints[basePoints.length - 1]
+        const lastDateUtc = parseUtcDateLabel(lastRaw?.dateLabel)
+
         const connectedBase = basePoints.map((pt, idx) =>
             idx === basePoints.length - 1 ? { ...pt, forecastSell: lastReal.sellPrice } : pt
         )
 
         const forecastPoints = predictions.map((pred, idx) => {
-            const d = new Date(pred.updated_at)
-            const timeLabel = hasHistoryApi
-                ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}*`
-                : `+${idx + 1}*`
+            let timeLabel = `+${idx + 1}*`
+            if (hasHistoryApi) {
+                if (lastDateUtc !== null) {
+                    const md = formatUtcMonthDay(lastDateUtc + (idx + 1) * 86400000)
+                    timeLabel = md ? `${md}*` : `+${idx + 1}*`
+                } else {
+                    const md = formatUtcMonthDay(new Date(pred.updated_at).getTime())
+                    timeLabel = md ? `${md}*` : `+${idx + 1}*`
+                }
+            }
+            const predVal = Number(pred.sell_price)
             return {
                 time: timeLabel,
                 fullTime: `Dự báo phiên +${idx + 1} (tin cậy ~${pred.confidence}%)`,
                 buyPrice: null,
                 sellPrice: null,
-                forecastSell: Number(pred.sell_price),
+                compareSell: null,
+                forecastSell: Number.isFinite(predVal) && predVal > 0 ? predVal : null,
                 isPrediction: true
             }
         })
 
         return [...connectedBase, ...forecastPoints]
-    }, [data, showForecast, hasHistoryApi])
+    }, [data, showForecast, hasHistoryApi, compareCode, compareByDate])
 
-    // Reset zoom khi đổi mã hoặc khung ngày
+    // Reset zoom khi đổi mã, khung ngày, hoặc độ dài chuỗi thay đổi
     useEffect(() => {
         setZoomRange({
             startIndex: 0,
@@ -103,25 +205,41 @@ const GoldPriceChart = ({
         })
     }, [instrument?.code, selectedDays, chartData.length])
 
+    // Đảm bảo chỉ số zoom luôn hợp lệ trong [0, chartData.length - 1]
+    const clampedZoom = useMemo(() => {
+        const maxIdx = Math.max(0, chartData.length - 1)
+        const start = Math.max(0, Math.min(Math.trunc(zoomRange.startIndex || 0), maxIdx))
+        const end = Math.max(start, Math.min(Math.trunc(zoomRange.endIndex ?? maxIdx), maxIdx))
+        return { startIndex: start, endIndex: end }
+    }, [chartData.length, zoomRange])
+
+    // Cắt trực tiếp visibleData thay vì để Recharts Brush tự mutate domain gây lệch đường & lỗi SVG NaN
+    const visibleData = useMemo(() => {
+        if (!chartData.length) return []
+        return chartData.slice(clampedZoom.startIndex, clampedZoom.endIndex + 1)
+    }, [chartData, clampedZoom])
+
+    const minWindowPoints = Math.min(4, Math.max(1, chartData.length))
+
     // Zoom in / Zoom out / Reset
     const handleZoomIn = () => {
         if (chartData.length <= 4) return
-        setZoomRange((prev) => {
-            const span = prev.endIndex - prev.startIndex + 1
-            if (span <= 4) return prev
+        setZoomRange(() => {
+            const span = clampedZoom.endIndex - clampedZoom.startIndex + 1
+            if (span <= minWindowPoints) return clampedZoom
             const step = Math.max(1, Math.floor(span * 0.25))
-            const nextStart = Math.min(prev.endIndex - 3, prev.startIndex + step)
-            return { startIndex: nextStart, endIndex: prev.endIndex }
+            const nextStart = Math.min(clampedZoom.endIndex - (minWindowPoints - 1), clampedZoom.startIndex + step)
+            return { startIndex: Math.max(0, nextStart), endIndex: clampedZoom.endIndex }
         })
     }
 
     const handleZoomOut = () => {
         if (chartData.length === 0) return
-        setZoomRange((prev) => {
-            const span = prev.endIndex - prev.startIndex + 1
+        setZoomRange(() => {
+            const span = clampedZoom.endIndex - clampedZoom.startIndex + 1
             const step = Math.max(1, Math.floor(span * 0.35))
-            const nextStart = Math.max(0, prev.startIndex - step)
-            const nextEnd = Math.min(chartData.length - 1, prev.endIndex + step)
+            const nextStart = Math.max(0, clampedZoom.startIndex - step)
+            const nextEnd = Math.min(chartData.length - 1, clampedZoom.endIndex + step)
             return { startIndex: nextStart, endIndex: nextEnd }
         })
     }
@@ -130,22 +248,82 @@ const GoldPriceChart = ({
         setZoomRange({ startIndex: 0, endIndex: Math.max(0, chartData.length - 1) })
     }
 
+    // Xử lý kéo thanh scrubber (trái / phải / dịch chuyển vùng) không dùng Recharts Brush
+    useEffect(() => {
+        const handlePointerMove = (e) => {
+            const drag = dragStateRef.current
+            const track = trackRef.current
+            if (!drag || !track || chartData.length <= 4) return
+
+            const rect = track.getBoundingClientRect()
+            if (rect.width <= 0) return
+
+            const maxIdx = chartData.length - 1
+            const minGap = minWindowPoints - 1
+            const ratio = (e.clientX - rect.left) / rect.width
+            const pointerIdx = Math.max(0, Math.min(maxIdx, Math.round(ratio * maxIdx)))
+
+            if (drag.mode === 'left') {
+                const nextStart = Math.max(0, Math.min(pointerIdx, drag.originEnd - minGap))
+                setZoomRange({ startIndex: nextStart, endIndex: drag.originEnd })
+            } else if (drag.mode === 'right') {
+                const nextEnd = Math.min(maxIdx, Math.max(pointerIdx, drag.originStart + minGap))
+                setZoomRange({ startIndex: drag.originStart, endIndex: nextEnd })
+            } else if (drag.mode === 'pan') {
+                const deltaPx = e.clientX - drag.startX
+                const deltaIdx = Math.round((deltaPx / rect.width) * maxIdx)
+                const span = drag.originEnd - drag.originStart
+                let nextStart = drag.originStart + deltaIdx
+                let nextEnd = nextStart + span
+                if (nextStart < 0) {
+                    nextStart = 0
+                    nextEnd = span
+                }
+                if (nextEnd > maxIdx) {
+                    nextEnd = maxIdx
+                    nextStart = maxIdx - span
+                }
+                setZoomRange({ startIndex: nextStart, endIndex: nextEnd })
+            }
+        }
+
+        const handlePointerUp = () => {
+            dragStateRef.current = null
+        }
+
+        window.addEventListener('pointermove', handlePointerMove)
+        window.addEventListener('pointerup', handlePointerUp)
+        return () => {
+            window.removeEventListener('pointermove', handlePointerMove)
+            window.removeEventListener('pointerup', handlePointerUp)
+        }
+    }, [chartData.length, minWindowPoints])
+
+    const startDrag = (mode, e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        dragStateRef.current = {
+            mode,
+            startX: e.clientX,
+            originStart: clampedZoom.startIndex,
+            originEnd: clampedZoom.endIndex
+        }
+    }
+
     const isZoomed =
         chartData.length > 0 &&
-        (zoomRange.startIndex > 0 || zoomRange.endIndex < chartData.length - 1)
+        (clampedZoom.startIndex > 0 || clampedZoom.endIndex < chartData.length - 1)
 
     // Tính trục Y sát với dữ liệu trong vùng đang zoom để tách rõ các đường
     const yDomain = useMemo(() => {
-        if (!chartData.length) return ['auto', 'auto']
-        const start = Math.max(0, Math.min(zoomRange.startIndex, chartData.length - 1))
-        const end = Math.max(start, Math.min(zoomRange.endIndex, chartData.length - 1))
-        const visible = chartData.slice(start, end + 1)
+        if (!visibleData.length) return ['auto', 'auto']
 
         const vals = []
-        for (const pt of visible) {
-            if (showBuy && pt.buyPrice != null) vals.push(pt.buyPrice)
-            if (showSell && pt.sellPrice != null) vals.push(pt.sellPrice)
-            if (showForecast && pt.forecastSell != null) vals.push(pt.forecastSell)
+        for (const pt of visibleData) {
+            if (showBuy && Number.isFinite(pt.buyPrice)) vals.push(pt.buyPrice)
+            if (showSell && Number.isFinite(pt.sellPrice)) vals.push(pt.sellPrice)
+            if (compareCode && Number.isFinite(pt.compareSell)) vals.push(pt.compareSell)
+            if (showForecast && Number.isFinite(pt.forecastSell)) vals.push(pt.forecastSell)
         }
         if (vals.length === 0) return ['auto', 'auto']
 
@@ -154,7 +332,14 @@ const GoldPriceChart = ({
         const diff = max - min
         const pad = diff > 0 ? diff * 0.12 : Math.max(min * 0.005, 0.5)
         return [Number((min - pad).toFixed(4)), Number((max + pad).toFixed(4))]
-    }, [chartData, zoomRange, showBuy, showSell, showForecast])
+    }, [visibleData, showBuy, showSell, showForecast, compareCode])
+
+    const visibleSpan = useMemo(() => {
+        if (Array.isArray(yDomain) && Number.isFinite(yDomain[0]) && Number.isFinite(yDomain[1])) {
+            return yDomain[1] - yDomain[0]
+        }
+        return Infinity
+    }, [yDomain])
 
     const CustomTooltip = ({ active, payload }) => {
         if (!active || !payload || !payload.length) return null
@@ -184,6 +369,17 @@ const GoldPriceChart = ({
                         </span>
                     </div>
                 )}
+                {compareCode && row.compareSell != null && (
+                    <div className="flex items-center justify-between gap-4 py-0.5">
+                        <span className="text-neutral-600 flex items-center gap-1.5">
+                            <span className="w-2 h-2 bg-[#2563eb] inline-block"></span>
+                            {compareInstrument?.shortName || compareCode} (Bán)
+                        </span>
+                        <span className="font-semibold text-[#2563eb] num-tabular whitespace-nowrap">
+                            {formatMoney(row.compareSell, currency)}
+                        </span>
+                    </div>
+                )}
                 {showForecast && row.forecastSell != null && row.isPrediction && (
                     <div className="flex items-center justify-between gap-4 py-0.5">
                         <span className="text-neutral-600 flex items-center gap-1.5">
@@ -200,6 +396,10 @@ const GoldPriceChart = ({
     }
 
     const sellStroke = isSilver ? '#0369a1' : '#047857'
+    const maxIdx = Math.max(1, chartData.length - 1)
+    const leftPct = (clampedZoom.startIndex / maxIdx) * 100
+    const rightPct = (clampedZoom.endIndex / maxIdx) * 100
+    const widthPct = Math.max(2, rightPct - leftPct)
 
     return (
         <div className="desk-panel">
@@ -255,11 +455,41 @@ const GoldPriceChart = ({
                         </button>
                     </div>
 
+                    {/* Dropdown So sánh thương hiệu Vàng VN */}
+                    {currency === 'VND' && hasHistoryApi && comparableInstruments.length > 0 && (
+                        <div className="inline-flex items-center gap-1.5">
+                            <label htmlFor="chart-compare-select" className="text-xs text-[#6b7280] whitespace-nowrap">
+                                So sánh:
+                            </label>
+                            <select
+                                id="chart-compare-select"
+                                value={compareCode}
+                                onChange={(e) => setCompareCode(e.target.value)}
+                                className={`px-2 py-1 text-xs rounded-[4px] border bg-white focus:outline-none focus:border-[#111827] ${
+                                    compareCode
+                                        ? 'border-[#93c5fd] bg-[#eff6ff] text-[#1d4ed8] font-medium'
+                                        : 'border-[#d1d5db] text-[#374151]'
+                                }`}
+                                title="Chọn thương hiệu Vàng VN thứ hai để so sánh giá bán ra"
+                            >
+                                <option value="">Không so sánh</option>
+                                {comparableInstruments.map((item) => (
+                                    <option key={item.code} value={item.code}>
+                                        {item.brand}
+                                    </option>
+                                ))}
+                            </select>
+                            {compareLoading && (
+                                <span className="text-[11px] text-[#6b7280]">...</span>
+                            )}
+                        </div>
+                    )}
+
                     {/* Nút Phóng to / Thu nhỏ */}
                     <div className="inline-flex border border-[#d1d5db] rounded-[4px] overflow-hidden">
                         <button
                             onClick={handleZoomIn}
-                            disabled={chartData.length <= 4}
+                            disabled={chartData.length <= 4 || (clampedZoom.endIndex - clampedZoom.startIndex + 1) <= minWindowPoints}
                             className="px-2 py-1 text-xs font-semibold bg-white text-[#374151] hover:bg-[#f3f4f6] disabled:opacity-40"
                             title="Phóng to vùng gần nhất"
                         >
@@ -311,99 +541,133 @@ const GoldPriceChart = ({
                     <div className="flex items-center justify-center h-[380px]">
                         <p className="text-xs text-[#6b7280]">Đang tải dữ liệu lịch sử...</p>
                     </div>
-                ) : chartData.length === 0 ? (
+                ) : visibleData.length === 0 ? (
                     <div className="flex items-center justify-center h-[380px]">
                         <p className="text-xs text-[#6b7280]">
                             Chưa có dữ liệu lịch sử cho mã này. Bấm "Cập nhật" để ghi nhận điểm giá mới.
                         </p>
                     </div>
                 ) : (
-                    <ResponsiveContainer width="100%" height={390}>
-                        <ComposedChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
-                            <defs>
-                                <linearGradient id="fillSellFlat" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor={sellStroke} stopOpacity={0.12} />
-                                    <stop offset="100%" stopColor={sellStroke} stopOpacity={0} />
-                                </linearGradient>
-                            </defs>
+                    <>
+                        <ResponsiveContainer width="100%" height={360}>
+                            <ComposedChart data={visibleData} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
+                                <defs>
+                                    <linearGradient id="fillSellFlat" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor={sellStroke} stopOpacity={0.12} />
+                                        <stop offset="100%" stopColor={sellStroke} stopOpacity={0} />
+                                    </linearGradient>
+                                </defs>
 
-                            <CartesianGrid stroke="#e5e7eb" strokeDasharray="2 2" vertical={false} />
-                            <XAxis
-                                dataKey="time"
-                                stroke="#6b7280"
-                                tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
-                                tickLine={false}
-                                axisLine={{ stroke: '#e5e7eb' }}
-                                tickMargin={8}
-                            />
-                            <YAxis
-                                stroke="#6b7280"
-                                tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
-                                tickLine={false}
-                                axisLine={false}
-                                domain={yDomain}
-                                width={68}
-                                tickFormatter={(v) => formatAxisTick(v, currency)}
-                            />
-                            <Tooltip content={<CustomTooltip />} />
-
-                            {showSell && (
-                                <Area
-                                    name="Giá Bán ra"
-                                    type="monotone"
-                                    dataKey="sellPrice"
-                                    stroke={sellStroke}
-                                    strokeWidth={2}
-                                    fill="url(#fillSellFlat)"
-                                    dot={{ r: 2.5, strokeWidth: 0, fill: sellStroke }}
-                                    activeDot={{ r: 4 }}
-                                    connectNulls
-                                />
-                            )}
-                            {showBuy && (
-                                <Line
-                                    name="Giá Mua vào"
-                                    type="monotone"
-                                    dataKey="buyPrice"
-                                    stroke="#dc2626"
-                                    strokeWidth={1.75}
-                                    dot={{ r: 2, strokeWidth: 0, fill: '#dc2626' }}
-                                    activeDot={{ r: 4 }}
-                                    connectNulls
-                                />
-                            )}
-                            {showForecast && (
-                                <Line
-                                    name="Dự báo"
-                                    type="monotone"
-                                    dataKey="forecastSell"
-                                    stroke="#b45309"
-                                    strokeWidth={2}
-                                    strokeDasharray="5 4"
-                                    dot={{ r: 3, fill: '#b45309', strokeWidth: 0 }}
-                                    connectNulls
-                                />
-                            )}
-
-                            {/* Thanh kéo chọn vùng phóng to/thu nhỏ */}
-                            {chartData.length > 4 && (
-                                <Brush
+                                <CartesianGrid stroke="#e5e7eb" strokeDasharray="2 2" vertical={false} />
+                                <XAxis
                                     dataKey="time"
-                                    height={24}
-                                    stroke="#9ca3af"
-                                    fill="#f9fafb"
-                                    travellerWidth={8}
-                                    startIndex={zoomRange.startIndex}
-                                    endIndex={zoomRange.endIndex}
-                                    onChange={(range) => {
-                                        if (range && typeof range.startIndex === 'number' && typeof range.endIndex === 'number') {
-                                            setZoomRange({ startIndex: range.startIndex, endIndex: range.endIndex })
-                                        }
-                                    }}
+                                    stroke="#6b7280"
+                                    tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
+                                    tickLine={false}
+                                    axisLine={{ stroke: '#e5e7eb' }}
+                                    tickMargin={8}
                                 />
-                            )}
-                        </ComposedChart>
-                    </ResponsiveContainer>
+                                <YAxis
+                                    stroke="#6b7280"
+                                    tick={{ fontSize: 11, fontFamily: 'Inter, sans-serif' }}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    domain={yDomain}
+                                    width={74}
+                                    tickFormatter={(v) => formatAxisTick(v, currency, visibleSpan)}
+                                />
+                                <Tooltip content={<CustomTooltip />} />
+
+                                {showSell && (
+                                    <Area
+                                        name="Giá Bán ra"
+                                        type="monotone"
+                                        dataKey="sellPrice"
+                                        stroke={sellStroke}
+                                        strokeWidth={2}
+                                        fill="url(#fillSellFlat)"
+                                        dot={{ r: 2.5, strokeWidth: 0, fill: sellStroke }}
+                                        activeDot={{ r: 4 }}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                )}
+                                {showBuy && (
+                                    <Line
+                                        name="Giá Mua vào"
+                                        type="monotone"
+                                        dataKey="buyPrice"
+                                        stroke="#dc2626"
+                                        strokeWidth={1.75}
+                                        dot={{ r: 2, strokeWidth: 0, fill: '#dc2626' }}
+                                        activeDot={{ r: 4 }}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                )}
+                                {compareCode && compareData.length > 0 && (
+                                    <Line
+                                        name={compareInstrument?.brand || 'So sánh'}
+                                        type="monotone"
+                                        dataKey="compareSell"
+                                        stroke="#2563eb"
+                                        strokeWidth={1.75}
+                                        dot={{ r: 2, strokeWidth: 0, fill: '#2563eb' }}
+                                        activeDot={{ r: 4 }}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                )}
+                                {showForecast && (
+                                    <Line
+                                        name="Dự báo"
+                                        type="monotone"
+                                        dataKey="forecastSell"
+                                        stroke="#b45309"
+                                        strokeWidth={2}
+                                        strokeDasharray="5 4"
+                                        dot={{ r: 3, fill: '#b45309', strokeWidth: 0 }}
+                                        isAnimationActive={false}
+                                        connectNulls
+                                    />
+                                )}
+                            </ComposedChart>
+                        </ResponsiveContainer>
+
+                        {/* Thanh kéo chọn vùng phóng to/thu nhỏ phẳng, không lỗi SVG NaN */}
+                        {chartData.length > 4 && (
+                            <div className="mt-2 pt-1 pl-[74px] pr-4 select-none">
+                                <div
+                                    ref={trackRef}
+                                    className="relative h-6 bg-[#f9fafb] border border-[#e5e7eb] rounded-[3px] overflow-hidden touch-none"
+                                >
+                                    <div
+                                        onPointerDown={(e) => startDrag('pan', e)}
+                                        className="absolute top-0 bottom-0 bg-[#e5e7eb]/80 border-x border-[#9ca3af] cursor-grab active:cursor-grabbing flex items-center justify-center"
+                                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                                        title="Kéo để di chuyển vùng hiển thị"
+                                    >
+                                        <span className="text-[10px] text-[#4b5563] num-tabular truncate px-2 pointer-events-none">
+                                            {visibleData[0]?.time} — {visibleData[visibleData.length - 1]?.time}
+                                        </span>
+
+                                        <button
+                                            type="button"
+                                            aria-label="Điểm bắt đầu vùng phóng to"
+                                            onPointerDown={(e) => startDrag('left', e)}
+                                            className="absolute left-0 top-0 bottom-0 w-2.5 bg-[#9ca3af] hover:bg-[#4b5563] cursor-ew-resize"
+                                        />
+                                        <button
+                                            type="button"
+                                            aria-label="Điểm kết thúc vùng phóng to"
+                                            onPointerDown={(e) => startDrag('right', e)}
+                                            className="absolute right-0 top-0 bottom-0 w-2.5 bg-[#9ca3af] hover:bg-[#4b5563] cursor-ew-resize"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </>
                 )}
 
                 <p className="mt-2 text-[11px] text-[#6b7280]">

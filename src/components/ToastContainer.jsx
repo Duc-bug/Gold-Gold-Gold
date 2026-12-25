@@ -13,13 +13,14 @@ const ToastContainer = () => {
                 // Default options
                 duration: 4000,
                 style: {
-                    background: 'var(--bg-glass)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border-primary)',
-                    backdropFilter: 'blur(20px)',
-                    boxShadow: 'var(--shadow-xl)',
-                    borderRadius: '1rem',
-                    padding: '16px',
+                    background: '#ffffff',
+                    color: '#111827',
+                    border: '1px solid #e5e7eb',
+                    boxShadow: '0 4px 12px rgba(17, 24, 39, 0.08)',
+                    borderRadius: '10px',
+                    padding: '12px 16px',
+                    fontSize: '13px',
+                    fontWeight: 500,
                 },
                 // Success toast
                 success: {

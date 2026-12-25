@@ -53,21 +53,27 @@ export const calculateLinearRegression = (data, priceField = 'buy_price') => {
  * @returns {Number} - Predicted next value
  */
 export const calculateMovingAverage = (data, priceField = 'buy_price', window = 5) => {
-    if (!data || data.length < window) {
+    if (!data || data.length === 0) {
         return 0
     }
 
-    const recentData = data.slice(-window)
-    const sum = recentData.reduce((total, item) => {
-        return total + (parseFloat(item[priceField]) || 0)
-    }, 0)
+    const effectiveWindow = Math.min(window, data.length)
+    const recentData = data.slice(-effectiveWindow)
+    const validPrices = recentData
+        .map((item) => parseFloat(item[priceField]) || 0)
+        .filter((price) => price > 0)
 
-    return sum / window
+    if (validPrices.length === 0) {
+        return 0
+    }
+
+    const sum = validPrices.reduce((total, price) => total + price, 0)
+    return sum / validPrices.length
 }
 
 /**
  * Main function to calculate trend and predict next 3 price points
- * Uses both Linear Regression and Moving Average for better accuracy
+ * Uses both Linear Regression and Moving Average for better accuracy (100% deterministic)
  * 
  * @param {Array} data - Historical gold price data
  * @param {String} priceField - 'buy_price' or 'sell_price'
@@ -81,13 +87,14 @@ export const calculateTrend = (data, priceField = 'buy_price') => {
     // Get linear regression parameters
     const { slope, intercept } = calculateLinearRegression(data, priceField)
 
-    // Calculate moving average for baseline
-    const movingAvg = calculateMovingAverage(data, priceField, 5)
+    // Calculate moving average for baseline using adaptive window when data.length < 5
+    const maWindow = Math.min(5, data.length)
+    const movingAvg = calculateMovingAverage(data, priceField, maWindow)
 
     // Get the last data point for timestamp reference
     const lastPoint = data[data.length - 1]
-    const lastTime = new Date(lastPoint.updated_at)
-    const lastValue = parseFloat(lastPoint[priceField]) || 0
+    const parsedLastTime = new Date(lastPoint.updated_at)
+    const lastTime = Number.isNaN(parsedLastTime.getTime()) ? new Date() : parsedLastTime
 
     // Determine time interval between data points (in milliseconds)
     let avgInterval = 3600000 // Default: 1 hour
@@ -96,12 +103,17 @@ export const calculateTrend = (data, priceField = 'buy_price') => {
         for (let i = 1; i < Math.min(data.length, 10); i++) {
             const t1 = new Date(data[i].updated_at).getTime()
             const t2 = new Date(data[i - 1].updated_at).getTime()
-            intervals.push(t1 - t2)
+            const diff = t1 - t2
+            if (Number.isFinite(diff) && diff > 0) {
+                intervals.push(diff)
+            }
         }
-        avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length
+        if (intervals.length > 0) {
+            avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length
+        }
     }
 
-    // Generate predictions for the next 3 time points
+    // Generate deterministic predictions for the next 3 time points
     const predictions = []
     const n = data.length
 
@@ -109,16 +121,14 @@ export const calculateTrend = (data, priceField = 'buy_price') => {
         // Calculate future time
         const futureTime = new Date(lastTime.getTime() + (avgInterval * i))
 
-        // Predict using linear regression: y = mx + b
-        const futureIndex = n + i
+        // Points are indexed 0..n-1, so next points are n, n+1, n+2 => (n - 1) + i
+        const futureIndex = n - 1 + i
         const predictedValue = slope * futureIndex + intercept
 
         // Blend with moving average for stability (70% regression, 30% MA)
-        const blendedPrediction = (predictedValue * 0.7) + (movingAvg * 0.3)
-
-        // Add small random noise for realism (±0.05%)
-        const noise = (Math.random() - 0.5) * blendedPrediction * 0.0005
-        const finalPrediction = blendedPrediction + noise
+        const finalPrediction = movingAvg > 0
+            ? (predictedValue * 0.7) + (movingAvg * 0.3)
+            : predictedValue
 
         predictions.push({
             [priceField]: Math.max(0, parseFloat(finalPrediction.toFixed(2))),
@@ -133,7 +143,7 @@ export const calculateTrend = (data, priceField = 'buy_price') => {
 }
 
 /**
- * Detect trend direction
+ * Detect trend direction using percentage slope relative to mean price
  * @param {Array} data - Historical data
  * @param {String} priceField - Field to analyze
  * @returns {String} - 'up', 'down', or 'stable'
@@ -141,10 +151,19 @@ export const calculateTrend = (data, priceField = 'buy_price') => {
 export const detectTrendDirection = (data, priceField = 'buy_price') => {
     if (!data || data.length < 5) return 'stable'
 
-    const { slope } = calculateLinearRegression(data, priceField)
+    const prices = data
+        .map((d) => parseFloat(d[priceField]) || 0)
+        .filter((p) => p > 0)
+    if (prices.length < 5) return 'stable'
 
-    if (slope > 0.1) return 'up'
-    if (slope < -0.1) return 'down'
+    const mean = prices.reduce((a, b) => a + b, 0) / prices.length
+    if (mean <= 0) return 'stable'
+
+    const { slope } = calculateLinearRegression(data, priceField)
+    const pctSlope = (slope / mean) * 100
+
+    if (pctSlope > 0.05) return 'up'
+    if (pctSlope < -0.05) return 'down'
     return 'stable'
 }
 
